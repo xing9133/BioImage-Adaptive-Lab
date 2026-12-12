@@ -3,6 +3,12 @@
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
+## 用户手册与稳定性维护
+- [中文版图文使用手册（PDF）](docs/BioImage-Adaptive-Lab_User_Manual_CN.pdf)
+- [维护排错记录](docs/maintenance-audit.md)
+
+当前暂停新增功能，优先实际运行排错、用户文档与稳定性测试。PDF基于对应源码的实际Qt截图及合成教学图，非实验数据。
+
 ## 开始使用（开发版）
 Python 3.11:
 ```powershell
