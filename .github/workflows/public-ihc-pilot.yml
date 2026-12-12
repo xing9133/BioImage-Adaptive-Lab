@@ -24,6 +24,5 @@ jobs:
           name: public-ihc-pilot-report
           path: |
             public-pilot-output/public-pilot.json
-            public-pilot-output/specialist-validation-*/field-scores.csv
-            public-pilot-output/specialist-validation-*/validation.json
+            public-pilot-output/field-scores.csv
           retention-days: 14

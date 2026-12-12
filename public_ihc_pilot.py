@@ -10,7 +10,8 @@ import numpy as np
 from PIL import Image
 from skimage.measure import regionprops
 from specialist_local import run_local
-from specialist_validation import make_template,seal,score
+from specialist_validation import verified_run,predictions
+from validation import pixel_scores,point_scores,read_points
 from registry import canonical
 from engine import sha,write_csv
 
@@ -43,23 +44,29 @@ def prepare_tile(row,folder):
     a,z,c=[decode(k) for k in ("image","instance_mask","class_mask")]
     if a.shape!=(512,512,3) or a.dtype!=np.uint8 or z.shape!=(512,512) or c.shape!=z.shape or not np.issubdtype(z.dtype,np.integer) or not np.isin(c,[0,1,2]).all():
         raise ValueError(f"Unexpected source format: RGB {a.shape}/{a.dtype}; instances {z.shape}/{z.dtype}; classes {c.shape}/{c.dtype} values {np.unique(c)[:20]}")
-    if np.any(z<0) or not np.array_equal(z>0,c>0):raise ValueError("Instance and class foreground disagree")
-    all_points=[];pos_points=[]
+    if np.any(z<0):raise ValueError("Negative reference ID")
+    # Do not reconcile or silently reinterpret inconsistent class annotations.
+    # The full nuclear foreground is defined only by the independent instance map.
+    all_points=[];ambiguous=0
     for reg in regionprops(z.astype(np.int32)):
+        y,x=reg.centroid;all_points.append(dict(x=float(x),y=float(y)))
         labels=np.unique(c[z==reg.label])
-        if len(labels)!=1 or labels[0] not in (1,2):raise ValueError("Ambiguous reference instance class")
-        y,x=reg.centroid;point=dict(x=float(x),y=float(y))
-        all_points.append(point)
-        if labels[0]==2:pos_points.append(point)
-    if len(all_points)!=row["num_nuclei"]:raise ValueError("Source count mismatch")
+        if len(labels)!=1 or labels[0] not in (1,2):ambiguous+=1
+    if not all_points:raise ValueError("No annotated nuclei")
     p=folder/"source.png";Image.fromarray(a).save(p)
-    for name,mask in (("all_nuclei",z>0),("positive_nuclei",c==2)):
-        Image.fromarray(mask.astype(np.uint8)*255).save(folder/(name+".png"))
-    for name,points in (("nuclear_centers",all_points),("positive_centers",pos_points)):
-        dest=folder/(name+".csv")
-        if points:write_csv(dest,points)
-        else:dest.write_text("x,y\n",encoding="utf-8")
-    return p,dict(tile_id=row["id"],source_sha256=sha(p),reference_nuclei=len(all_points),reference_positive=len(pos_points))
+    Image.fromarray((z>0).astype(np.uint8)*255).save(folder/"all_nuclei.png")
+    write_csv(folder/"nuclear_centers.csv",all_points)
+    # Retain lossless reference labels and their provenance locally; report mismatches.
+    np.save(folder/"reference_instances.npy",z,allow_pickle=False)
+    np.save(folder/"reference_classes.npy",c,allow_pickle=False)
+    return p,dict(tile_id=row["id"],source_sha256=sha(p),
+        instance_sha256=sha(folder/"reference_instances.npy"),class_sha256=sha(folder/"reference_classes.npy"),
+        reference_nuclei=len(all_points),reported_num_nuclei=int(row["num_nuclei"]),
+        instance_max_id=int(z.max()),ambiguous_class_instances=ambiguous,
+        foreground_disagreement_px=int(np.count_nonzero((z>0)!=(c>0))),
+        instance_without_class_px=int(np.count_nonzero((z>0)&(c==0))),
+        class_without_instance_px=int(np.count_nonzero((z==0)&(c>0))))
+
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("output",type=Path);args=p.parse_args()
@@ -88,18 +95,32 @@ def main():
         folder=f"{i:03d}"
         source,info=prepare_tile(item,ref/folder);sources[folder]=source;tiles.append(info)
     run,rows=run_local("ihc_nuclear",list(sources.values()),out/"runs",PARAMS)
-    draft=make_template(run,ref/"draft.json",role="holdout")
-    meta=json.loads(draft.read_text(encoding="utf-8"))
-    meta.update(reviewer="LyNSeC 1 authors / MedOtter re-encoding",protocol="Fixed first 3 rows; original authors' masks; class 2 positive per Zenodo description; 5 px matching; no tuning. Mixed IHC marker subset, marker identity per tile not established.",
-        independent_of_predictions=True,held_out_from_tuning=True,point_tolerance_px=TOL)
-    draft.write_bytes(canonical(meta));sealed=seal(draft,ref/"sealed.json")
-    root,report=score(run,sources,sealed,out)
-    # Store actual metrics, hashes, source and fixed parameters, not a claim of accuracy certification.
+    meta,rows=verified_run(run)
+    fields=[]
+    for row,tile in zip(rows,tiles):
+        folder=row["folder"];source=sources[folder]
+        if sha(source)!=row["input_sha256"]:raise ValueError("Source changed")
+        shape=(512,512);ref_folder=ref/folder
+        truth=np.load(ref_folder/"reference_instances.npy",allow_pickle=False)>0
+        pred=predictions("ihc_nuclear",run/folder,shape)
+        pts=read_points(ref_folder/"nuclear_centers.csv",shape)
+        result=dict(tile_id=tile["tile_id"],reference_nuclei=len(pts),predicted_nuclei=len(pred["nuclear_centers"]))
+        result.update({"mask_"+k:v for k,v in pixel_scores(pred["all_nuclei"],truth).items()})
+        result.update({"points_"+k:v for k,v in point_scores(pred["nuclear_centers"],pts,TOL).items()})
+        fields.append(result)
+    write_csv(out/"field-scores.csv",fields)
+    means={}
+    for k in fields[0]:
+        if k=="tile_id":continue
+        vals=[r[k] for r in fields if r[k] is not None]
+        means[k]=dict(mean=float(np.mean(vals)) if vals else None,n_defined=len(vals))
     result=dict(dataset=DATASET,source=SOURCE,license=LICENSE,
         citation="Naji et al. HoLy-Net. Comput Biol Med 2024;170:107978. doi:10.1016/j.compbiomed.2024.107978",
         selection="lynsec1_ihc rows 0..2, fixed exploratory pilot",dataset_revision=REVISION,parquet_sha256=parquet_hash,params=PARAMS,tolerance_px=TOL,
-        tiles=tiles,means=report["means"],field_scores_sha256=report["field_scores_sha256"],accuracy_certified=False,
-        limitations="Small mixed-marker pilot, not a representative Ki-67 cohort. Threshold not optimized; no generalization claim.")
+        tiles=tiles,fields=fields,means=means,field_scores_sha256=sha(out/"field-scores.csv"),
+        run_provenance_sha256=sha(run/"provenance.json"),run_summary_sha256=meta["summary_sha256"],
+        evaluated_endpoint="all-nuclei foreground and center detection only",positivity_evaluated=False,accuracy_certified=False,
+        limitations="Fixed small exploratory pilot. Original instance and class foreground disagree; no positivity scoring or label reconciliation. No parameter tuning or generalization claim.")
     (out/"public-pilot.json").write_bytes(canonical(result))
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__":main()
