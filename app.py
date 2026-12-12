@@ -5,7 +5,7 @@ import numpy as np
 from pathlib import Path
 from PySide6.QtCore import Qt,QThread,Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox,QScrollArea,QSizePolicy,QToolButton)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox,QScrollArea,QSizePolicy,QToolButton,QGridLayout)
 from registry import Registry
 from viewer import ImagePane,channel_view,compose_mask,read_mask,qimage
 from specialist_packages import SPECS
@@ -39,6 +39,15 @@ QPushButton,QToolButton { background:white; border:1px solid #cbd8e3; border-rad
 QToolButton:checked { background:#e8f1f5; color:#167c83; }
 QScrollArea { border:0; background:transparent; }
 QLabel#section { color:#36536a; font-weight:700; font-size:13px; }
+QFrame#toolPanel { background:#eaf0f5; border:1px solid #dce5ed; border-radius:9px; }
+QFrame#toolPanel QLabel { background:transparent; }
+QFrame#toolPanel QPushButton { padding:5px 8px; }
+QTableWidget { alternate-background-color:#f2f6f9; gridline-color:#e4ebf0; }
+QSplitter::handle { background:#dce5ed; }
+QSplitter::handle:hover { background:#a6cdd0; }
+QPushButton#secondary { background:#e8f3f2; color:#17616a; border:1px solid #b8d8d7; }
+QPushButton#secondary:disabled { color:#8999a8; background:#e4e9ee; border-color:#cbd8e3; }
+QPushButton#primary:disabled { color:#8999a8; background:#e4e9ee; border-color:#cbd8e3; }
 QHeaderView::section { background:#edf3f7; color:#36536a; padding:6px; border:0; border-right:1px solid #dce5ed; }
 QTableWidget::item:selected,QListWidget::item:selected { background:#d4eae9; color:#16363d; }
 QPushButton:hover { background:#e8f1f5; }
@@ -173,25 +182,28 @@ class Window(QMainWindow):
         self.unlock=QPushButton("退出项目"); self.unlock.clicked.connect(self.leave_project); top.addWidget(self.unlock)
         self.project_status=QLabel("候选预览 · 未锁定项目"); self.project_status.setObjectName("hint"); self.project_status.setWordWrap(True); self.project_status.setMinimumWidth(0); top.addWidget(self.project_status,1)
         self.advanced_toggle=QToolButton();self.advanced_toggle.setText("高级工具");self.advanced_toggle.setCheckable(True);top.addWidget(self.advanced_toggle)
-        self.advanced_panel=QWidget(); advanced=QHBoxLayout(self.advanced_panel);advanced.setContentsMargins(0,0,0,0);main.addWidget(self.advanced_panel)
-        self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); advanced.addWidget(self.lib)
-        self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);advanced.addWidget(self.adaptive)
-        self.match_button=QPushButton("匹配冻结算法");self.match_button.clicked.connect(self.match_project);advanced.addWidget(self.match_button)
-        self.ai_service_button=QPushButton("AI服务配置");self.ai_service_button.clicked.connect(self.open_ai_service);advanced.addWidget(self.ai_service_button)
-        self.ai_vision_button=QPushButton("当前图像AI复核");self.ai_vision_button.clicked.connect(self.open_ai_vision);advanced.addWidget(self.ai_vision_button)
-        self.codex_button=QPushButton("Codex协作");self.codex_button.clicked.connect(self.open_codex);advanced.addWidget(self.codex_button)
-        self.external_compare_button=QPushButton("新旧候选对照");self.external_compare_button.clicked.connect(self.open_external_comparison);advanced.addWidget(self.external_compare_button)
-        self.runtime_button=QPushButton("运行环境");self.runtime_button.clicked.connect(self.open_runtime);advanced.addWidget(self.runtime_button)
-        advanced.addStretch(1);self.advanced_panel.hide();self.advanced_toggle.toggled.connect(self.advanced_panel.setVisible)
-        split=QSplitter(Qt.Horizontal); main.addWidget(split,1)
+        self.advanced_panel=QFrame();self.advanced_panel.setObjectName('toolPanel');advanced=QGridLayout(self.advanced_panel);advanced.setContentsMargins(8,6,8,6);advanced.setSpacing(5);main.addWidget(self.advanced_panel)
+        for row,label in enumerate(('算法与版本','AI与环境')):
+            heading=QLabel(label);heading.setObjectName('section');advanced.addWidget(heading,row,0)
+        for column in range(1,5):advanced.setColumnStretch(column,1)
+        self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); advanced.addWidget(self.lib,0,1)
+        self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);advanced.addWidget(self.adaptive,0,2)
+        self.match_button=QPushButton("匹配冻结算法");self.match_button.clicked.connect(self.match_project);advanced.addWidget(self.match_button,0,3)
+        self.ai_service_button=QPushButton("AI服务配置");self.ai_service_button.clicked.connect(self.open_ai_service);advanced.addWidget(self.ai_service_button,1,1)
+        self.ai_vision_button=QPushButton("当前图像AI复核");self.ai_vision_button.clicked.connect(self.open_ai_vision);advanced.addWidget(self.ai_vision_button,1,2)
+        self.codex_button=QPushButton("Codex协作");self.codex_button.clicked.connect(self.open_codex);advanced.addWidget(self.codex_button,1,3)
+        self.external_compare_button=QPushButton("新旧候选对照");self.external_compare_button.clicked.connect(self.open_external_comparison);advanced.addWidget(self.external_compare_button,0,4)
+        self.runtime_button=QPushButton("运行环境");self.runtime_button.clicked.connect(self.open_runtime);advanced.addWidget(self.runtime_button,1,4)
+        self.advanced_panel.hide();self.advanced_toggle.toggled.connect(self.advanced_panel.setVisible)
+        split=QSplitter(Qt.Horizontal);split.setChildrenCollapsible(False);split.setHandleWidth(5);self.workspace_split=split; main.addWidget(split,1)
         left=QFrame(); left.setObjectName("card"); ll=QVBoxLayout(left); ll.setContentsMargins(16,16,16,16)
-        ll.addWidget(QLabel("01  导入原始图片"))
+        label=QLabel("01  导入原始图片");label.setObjectName("section");ll.addWidget(label)
         file_actions=QHBoxLayout();ll.addLayout(file_actions)
         self.add=QPushButton("＋ 添加图片"); self.add.clicked.connect(self.choose); file_actions.addWidget(self.add,1)
         self.clear=QPushButton("清空"); self.clear.clicked.connect(self.reset); file_actions.addWidget(self.clear)
         self.list=QListWidget();self.list.setMinimumHeight(110);self.list.currentRowChanged.connect(self.preview); ll.addWidget(self.list,1)
         self.file_count=QLabel("尚未导入图片");self.file_count.setObjectName("hint");ll.addWidget(self.file_count)
-        ll.addWidget(QLabel("02  选择专项算法"))
+        label=QLabel("02  选择专项算法");label.setObjectName("section");ll.addWidget(label)
         self.category=QComboBox();self.category.addItem("全部实验类别","all")
         for name in ALGORITHM_GROUPS:self.category.addItem(name,name)
         ll.addWidget(self.category)
@@ -200,52 +212,57 @@ class Window(QMainWindow):
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon);self.combo.setMinimumContentsLength(12)
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.category.currentIndexChanged.connect(self.filter_algorithms)
-        self.custom_request_button=QPushButton("没有合适算法？自定义需求");self.custom_request_button.clicked.connect(self.open_custom_request);ll.addWidget(self.custom_request_button)
+        self.custom_request_button=QPushButton("＋ 自定义分析需求");self.custom_request_button.setToolTip("没有对应算法？填写中文需求，创建AI开发协作包");self.custom_request_button.clicked.connect(self.open_custom_request);ll.addWidget(self.custom_request_button)
         self.external_button=QPushButton("使用已冻结自定义算法");self.external_button.clicked.connect(self.choose_external);ll.addWidget(self.external_button)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
         calibration=QHBoxLayout();ll.addLayout(calibration)
         self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);calibration.addWidget(self.param_button)
         self.scale_button=QPushButton("物理尺度");self.scale_button.clicked.connect(self.calibrate_scale);calibration.addWidget(self.scale_button)
-        self.one=QPushButton("单图预分析"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
+        self.one=QPushButton("单图预分析");self.one.setObjectName("secondary"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
         self.start=QPushButton("批量分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
         self.bar=QProgressBar(); self.bar.setRange(0,100); ll.addWidget(self.bar)
         self.left_scroll=QScrollArea();self.left_scroll.setWidgetResizable(True);self.left_scroll.setWidget(left);self.left_scroll.setMinimumWidth(250);self.left_scroll.setMaximumWidth(450);split.addWidget(self.left_scroll)
         center=QWidget(); cl=QVBoxLayout(center); cl.setContentsMargins(8,0,0,0)
-        cl.addWidget(QLabel("03  原图 / 分割结果"))
-        tools=QHBoxLayout(); cl.addLayout(tools)
+        label=QLabel("03  原图 / 分割结果");label.setObjectName("section");cl.addWidget(label)
+        tools=QHBoxLayout(); cl.addLayout(tools);tools.setSpacing(5)
+        zoom_tools=QHBoxLayout();cl.addLayout(zoom_tools);zoom_tools.setSpacing(5)
         self.channel=QComboBox()
         for label,key in (("合并 RGB","RGB"),("红 R","R"),("绿 G","G"),("蓝 B","B"),("红+绿","RG"),("红+蓝","RB"),("绿+蓝","GB")):self.channel.addItem(label,key)
         self.channel.setToolTip("仅改变显示，不改变定量像素"); tools.addWidget(self.channel)
         self.mode=QComboBox()
         for label,key in (("识别轮廓","outline"),("Mask 叠加","mask"),("纯 Mask","binary"),("原图对照","original")):self.mode.addItem(label,key)
         tools.addWidget(self.mode)
-        self.opacity=QSlider(Qt.Horizontal); self.opacity.setRange(0,100); self.opacity.setValue(35); self.opacity.setMaximumWidth(100); self.opacity.setToolTip("Mask叠加透明度"); tools.addWidget(self.opacity)
-        self.zoom_label=QLabel("适应窗口"); tools.addWidget(self.zoom_label)
+        self.opacity=QSlider(Qt.Horizontal); self.opacity.setRange(0,100); self.opacity.setValue(35); self.opacity.setMinimumWidth(48);self.opacity.setMaximumWidth(140); self.opacity.setToolTip("Mask叠加透明度"); tools.addWidget(self.opacity)
+        self.zoom_label=QLabel("适应窗口"); zoom_tools.addWidget(self.zoom_label)
         for label,fn in (("−",lambda:self.zoom_by(1/1.25)),("+",lambda:self.zoom_by(1.25)),("适应",self.fit_views)):
-            b=QPushButton(label); b.clicked.connect(fn); tools.addWidget(b)
-        tools.addStretch(1)
+            b=QPushButton(label);b.setMinimumWidth(34); b.clicked.connect(fn); zoom_tools.addWidget(b)
+        zoom_tools.addStretch(1)
         self.channel.currentIndexChanged.connect(self.render_views)
         self.mode.currentIndexChanged.connect(self.render_views)
         self.opacity.valueChanged.connect(self.render_views)
-        images=QSplitter(Qt.Horizontal); cl.addWidget(images,2)
+        result_split=QSplitter(Qt.Vertical);result_split.setChildrenCollapsible(False);result_split.setHandleWidth(5);cl.addWidget(result_split,1);self.result_split=result_split
+        images=QSplitter(Qt.Horizontal);images.setChildrenCollapsible(False);images.setHandleWidth(5);result_split.addWidget(images);self.image_split=images
         self.views=[]
         for label in ("原图","识别预览"):
-            w=QWidget(); l=QVBoxLayout(w); l.addWidget(QLabel(label))
+            w=QWidget(); l=QVBoxLayout(w);l.setContentsMargins(0,0,0,0);l.setSpacing(4);l.addWidget(QLabel(label))
             view=ImagePane(); view.cameraChanged.connect(self.sync_camera)
             l.addWidget(view,1); images.addWidget(w); self.views.append(view)
-        result_header=QHBoxLayout();cl.addLayout(result_header)
-        result_header.addWidget(QLabel("04  视野定量结果"),1)
-        result_actions=QHBoxLayout();cl.addLayout(result_actions)
+        result_panel=QWidget();rl=QVBoxLayout(result_panel);rl.setContentsMargins(0,2,0,0);rl.setSpacing(5);result_split.addWidget(result_panel)
+        result_header=QHBoxLayout();rl.addLayout(result_header)
+        label=QLabel("04  视野定量结果");label.setObjectName("section");result_header.addWidget(label,1)
+        result_actions=QGridLayout();result_actions.setSpacing(5);rl.addLayout(result_actions)
+        for c in range(2):result_actions.setColumnStretch(c,1)
         self.correct=QPushButton("人工精修");self.correct.setEnabled(False)
-        self.correct.clicked.connect(self.open_correction);result_actions.addWidget(self.correct)
-        self.layers_button=QPushButton("分层预览");self.layers_button.setEnabled(False);self.layers_button.setVisible(False);self.layers_button.clicked.connect(self.open_layers);result_actions.addWidget(self.layers_button)
+        self.correct.clicked.connect(self.open_correction);result_actions.addWidget(self.correct,0,0)
+        self.layers_button=QPushButton("分层预览");self.layers_button.setEnabled(False);self.layers_button.setVisible(False);self.layers_button.clicked.connect(self.open_layers);result_actions.addWidget(self.layers_button,1,0)
         self.review=QPushButton("导出AI复核包");self.review.setEnabled(False)
-        self.review.clicked.connect(self.open_review);result_actions.addWidget(self.review)
-        self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
-        self.export_results.clicked.connect(self.open_results);result_actions.addWidget(self.export_results);result_actions.addStretch(1)
+        self.review.clicked.connect(self.open_review);result_actions.addWidget(self.review,1,1)
+        self.export_results=QPushButton("结果导出");self.export_results.setObjectName("primary");self.export_results.setEnabled(False)
+        self.export_results.clicked.connect(self.open_results);result_actions.addWidget(self.export_results,0,1)
         self.validation_button=QPushButton("独立验证");self.validation_button.setEnabled(False);self.validation_button.clicked.connect(self.open_validation);result_header.addWidget(self.validation_button)
         self.freeze_button=QPushButton("审核冻结");self.freeze_button.setEnabled(False);self.freeze_button.clicked.connect(self.freeze_specialist);result_header.addWidget(self.freeze_button)
-        self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
+        self.table=QTableWidget();self.table.setMinimumHeight(65);self.table.setAlternatingRowColors(True);self.table.verticalHeader().setVisible(False);self.table.setSelectionBehavior(QTableWidget.SelectRows);self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents);rl.addWidget(self.table,1);self.table.cellClicked.connect(self.select_result)
+        result_split.setStretchFactor(0,2);result_split.setStretchFactor(1,1);result_split.setSizes([360,200])
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center);split.setStretchFactor(0,0);split.setStretchFactor(1,1);split.setSizes([300,920]); self.info()
     def open_external_comparison(self):

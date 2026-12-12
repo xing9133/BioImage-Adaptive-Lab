@@ -22,3 +22,15 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m compileall -q app.py workspace_metadata.py workspace_preview.py engine.py registry.py viewer.py mask_gestures.py corrections.py correction_dialog.py nc_instances.py nc_corrections.py nc_correction_dialog.py review_bundle.py result_selection.py result_dialog.py proposals.py comparison.py adaptive_dialog.py validation.py validation_dialog.py handoff.py matching.py extension_review.py extension_dialog.py external_protocol.py external_runner.py external_freeze.py sandbox/worker.py specialist_local.py specialist_parameters.py specialist_preview.py specialist_packages.py specialist_measure.py specialist_corrections.py specialist_selection.py specialist_correction_dialog.py specialist_instance_measure.py specialist_instance_correction.py specialist_instance_dialog.py specialist_channel_measure.py specialist_channel_correction.py specialist_channel_dialog.py specialist_cell_measure.py specialist_cell_correction.py hscore_correction.py cell_class_dialog.py specialist_freeze.py specialist_validation.py specialist_validation_dialog.py physical_scale.py specialists algorithms
       - run: python -m unittest discover -s tests -v
+
+      - name: Capture actual offscreen workspace at 100 and 150 percent
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python workspace_layout_check.py layout-captures/scale100
+          python -c "import os,subprocess,sys; env=dict(os.environ,QT_SCALE_FACTOR='1.5'); subprocess.run([sys.executable,'workspace_layout_check.py','layout-captures/scale150'],env=env,check=True)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workspace-layout-${{ matrix.os }}
+          path: layout-captures/
+          retention-days: 14
