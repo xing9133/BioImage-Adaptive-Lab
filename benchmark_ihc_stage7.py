@@ -9,7 +9,7 @@ from PIL import Image
 from skimage.measure import regionprops,label
 from public_ihc_pilot import PARQUET,REVISION,DATASET,SOURCE,LICENSE,PARAMS as BASE_PARAMS,TOL,prepare_tile
 from research_ihc_candidate import PARAMS as HED_PARAMS,STRATEGIES,segment as hed_segment
-from research_ihc_local import PARAMETERS,METHODS,segment
+from research_ihc_local import PARAMETERS,REFINEMENT,METHODS,segment
 from specialists.ihc_nuclear import segment_nuclei
 from validation import pixel_scores,point_scores,read_points
 from registry import canonical,environment
@@ -88,7 +88,7 @@ def main():
         means[method]["net_count_error_percent"]=100*sum(r["points_count_error"] for r in rows)/sum(r["reference_nuclei"] for r in rows)
     report=dict(schema=1,role="development_only",dataset=DATASET,source=SOURCE,license=LICENSE,
         dataset_revision=REVISION,parquet_sha256=ph,split_sha256=sha(root/"split.json"),
-        methods=ALL_METHODS,parameters={"historical":BASE_PARAMS,"hed":HED_PARAMS,"local":PARAMETERS},
+        methods=ALL_METHODS,parameters={"historical":BASE_PARAMS,"hed":HED_PARAMS,"local":PARAMETERS,"refinement":REFINEMENT},
         source_sha256={name:sha(Path(__file__).parent/name) for name in ("research_ihc_local.py","research_ihc_candidate.py","specialists/ihc_nuclear.py","validation.py")},
         environment=environment(),point_tolerance_px=TOL,n_development=len(dev),n_reserved_unscored=len(reserved),
         fields=fields,tiles=tiles,means=means,field_scores_sha256=sha(root/"field-scores.csv"),

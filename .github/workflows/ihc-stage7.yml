@@ -4,6 +4,7 @@ on:
     paths:
       - research_ihc_local.py
       - benchmark_ihc_stage7.py
+      - benchmark_ihc_batch.py
       - .github/workflows/ihc-stage7.yml
   workflow_dispatch:
 permissions:
@@ -19,6 +20,7 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt pyarrow==18.1.0
       - run: python benchmark_ihc_stage7.py stage7-ihc-development
+      - run: python benchmark_ihc_batch.py stage7-ihc-development
       - uses: actions/upload-artifact@v4
         with:
           name: ihc-stage7-development
@@ -26,4 +28,5 @@ jobs:
             stage7-ihc-development/split.json
             stage7-ihc-development/development.json
             stage7-ihc-development/field-scores.csv
+            stage7-ihc-development/batch-performance.json
           retention-days: 14
