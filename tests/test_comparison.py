@@ -27,3 +27,11 @@ class ComparisonTests(unittest.TestCase):
             self.assertTrue(report["complete"]);self.assertFalse(report["accuracy_certified"])
             self.assertEqual(report["candidate_package_id"],pid)
             self.assertFalse(r.get(pid)["frozen"])
+            fake=root/"note.txt";fake.write_text("not a comparison report",encoding="utf-8")
+            with self.assertRaises(ValueError):r.freeze(pid,fake,"synthetic")
+            report_path=out/"comparison.json"
+            r.freeze(pid,report_path,"Synthetic workflow test, not an accuracy assessment")
+            r.activate(pid)
+            self.assertEqual(r.active("nc"),pid)
+            project=root/"locked";r.lock_project(project,"nc")
+            _,locked=r.run_project(project,[p]);self.assertEqual(locked[0]["n_nuclei"],"0")

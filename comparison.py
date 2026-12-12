@@ -62,3 +62,36 @@ def compare(registry,candidate,paths,destination,progress=lambda *args:None):
               "note":"Dice measures agreement between algorithms, not accuracy against ground truth."}
     (root/"comparison.json").write_bytes(canonical(manifest))
     return root,rows,a,b
+
+
+def check_freeze_report(registry,pid,path):
+    """Require an actual complete paired trial report, not a claim of biological accuracy."""
+    from review_bundle import read_rows
+    baseline,proposal=proposal_record(registry,pid)
+    path=Path(path).resolve()
+    if path.name!="comparison.json" or path.stat().st_size>2*1024*1024:
+        raise ValueError("自适应候选须提供本地comparison.json报告")
+    m=json.loads(path.read_text(encoding="utf-8"))
+    if (m.get("schema")!=1 or m.get("candidate_package_id")!=pid or
+        m.get("baseline_package_id")!=baseline or m.get("proposal")!=proposal or
+        m.get("kind")!=proposal["kind"] or m.get("complete") is not True):
+        raise ValueError("报告不是该候选版本的完整对照结果")
+    if sha(path.parent/"comparison.csv")!=m["comparison_sha256"]:
+        raise ValueError("对照表已变更")
+    rows=read_rows(path.parent/"comparison.csv")
+    inputs=m["input_sha256"]
+    if not rows or len(rows)!=m["n_fields"] or len(rows)!=len(inputs) or len(set(inputs))!=len(inputs):
+        raise ValueError("校准集记录不完整")
+    for key,package in (("baseline",baseline),("candidate",pid)):
+        run=Path(m[key+"_run"]).resolve()
+        lock=json.loads((run.parent/"algorithm-lock.json").read_text(encoding="utf-8"))
+        if lock.get("package_id")!=package or lock.get("purpose")!="candidate_trial":
+            raise ValueError("试运行版本记录不一致")
+        if sha(run/"summary.csv")!=m[key+"_summary_sha256"]:raise ValueError("试运行汇总已变更")
+        summary=read_rows(run/"summary.csv")
+        if [r.get("input_sha256") for r in summary]!=inputs or any(r["status"]!="OK" for r in summary):
+            raise ValueError("试运行未全部成功")
+    if any(r["baseline_status"]!="OK" or r["candidate_status"]!="OK" for r in rows):
+        raise ValueError("存在失败视野")
+    if [r["input_sha256"] for r in rows]!=inputs:raise ValueError("对照表图像顺序不一致")
+    return m

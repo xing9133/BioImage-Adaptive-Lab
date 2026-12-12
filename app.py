@@ -106,7 +106,8 @@ class LibraryDialog(QDialog):
     def freeze(self):
         def do():
             p=self.selected()
-            evidence,_=QFileDialog.getOpenFileName(self,"选择本地人工审核记录")
+            adaptive=json.loads(p["manifest"])["version"].startswith("adaptive-")
+            evidence,_=QFileDialog.getOpenFileName(self,"选择完整对照报告 comparison.json" if adaptive else "选择本地人工审核记录", "", "JSON (*.json)" if adaptive else "All files (*)")
             if not evidence:return
             note,ok=QInputDialog.getMultiLineText(self,"人工确认","记录审核范围、发现的问题和局限（不是准确性认证）")
             if ok:self.registry.freeze(p["id"],evidence,note)

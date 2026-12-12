@@ -158,6 +158,10 @@ class Registry:
         evidence = Path(evidence)
         if not evidence.is_file() or not evidence.stat().st_size:
             raise ValueError("必须提供非空的本地审核记录")
+        manifest=json.loads(row["manifest"])
+        if manifest["version"].startswith("adaptive-"):
+            from comparison import check_freeze_report
+            check_freeze_report(self,pid,evidence)
         with evidence.open("rb") as f:
             h = hashlib.file_digest(f, "sha256").hexdigest()
         record = canonical({"note": note.strip(), "evidence_sha256": h, "evidence_name": evidence.name,
