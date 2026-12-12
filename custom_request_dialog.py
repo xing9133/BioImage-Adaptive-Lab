@@ -1,0 +1,59 @@
+"""New analysis request wizard; no network and no automatic execution."""
+from pathlib import Path
+from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QPlainTextEdit,
+    QCheckBox,QFileDialog,QMessageBox,QListWidget,QAbstractItemView)
+from custom_request import validate_need,candidates,export_request,MAX_SAMPLES
+
+class CustomRequestDialog(QDialog):
+    def __init__(self,registry,paths,parent=None):
+        super().__init__(parent);self.registry=registry;self.paths=list(paths)
+        self.setWindowTitle("没有合适算法？自定义分析需求");self.resize(930,780)
+        layout=QVBoxLayout(self)
+        hint=QLabel("先说明需要测量什么，再检查本地库；找不到完全合适的算法时，导出开发协作包并自行交给ChatGPT。不会自动联网或执行新代码。")
+        hint.setWordWrap(True);layout.addWidget(hint)
+        def field(label,placeholder,height):
+            layout.addWidget(QLabel(label));e=QPlainTextEdit();e.setPlaceholderText(placeholder);e.setMaximumHeight(height);layout.addWidget(e);return e
+        self.experiment=field("实验类型与目标","例如：组织IBA1阳性细胞内BODIPY脂滴定量",65)
+        self.channels=field("原始图像及通道含义","例如：R=IBA1，G=BODIPY，B=DAPI；不能猜测通道",65)
+        self.conditions=field("采集与统计条件","倍率/像素尺寸、组织或细胞、ROI、阈值规则、独立重复单位及排除标准",70)
+        self.metrics=field("指标（每行：英文ID | 单位 | 定义与分母）","droplets_per_cell | count/cell | 每个有效IBA1阳性细胞的脂滴数",100)
+        line=QHBoxLayout();layout.addLayout(line)
+        search=QPushButton("检查本地指标覆盖");search.clicked.connect(self.search);line.addWidget(search)
+        line.addStretch()
+        self.results=QPlainTextEdit();self.results.setReadOnly(True);self.results.setMaximumHeight(120);layout.addWidget(self.results)
+        layout.addWidget(QLabel("可选代表图（最多3张；默认不包含任何图片）"))
+        self.samples=QListWidget();self.samples.setSelectionMode(QAbstractItemView.MultiSelection)
+        for i,p in enumerate(self.paths):self.samples.addItem(f"{i+1:03d} · {Path(p).name}")
+        self.samples.setMaximumHeight(85);layout.addWidget(self.samples)
+        self.consent=QCheckBox("我已确认所选样例可用于外部AI协作；去除文件名和元数据不等于匿名化，像素内仍可能含敏感信息。")
+        layout.addWidget(self.consent)
+        bottom=QHBoxLayout();layout.addLayout(bottom)
+        export=QPushButton("导出ChatGPT开发协作ZIP");export.clicked.connect(self.export);bottom.addWidget(export)
+        existing=QPushButton("打开外部算法审核 / 冻结复用");existing.clicked.connect(self.open_external);bottom.addWidget(existing)
+        close=QPushButton("关闭");close.clicked.connect(self.reject);bottom.addWidget(close)
+    def need(self):
+        return validate_need(self.experiment.toPlainText(),self.channels.toPlainText(),self.conditions.toPlainText(),self.metrics.toPlainText())
+    def search(self):
+        try:
+            rows=candidates(self.registry,self.need())
+            intro="仅按英文指标ID和单位精确匹配，不代表实验协议相同；原有四种历史算法仍需在主界面人工核对。"
+            lines=[intro]
+            for r in rows:
+                lines.append(f"{r['name']} | {r['version']} | {r['source']} | {'全部指标匹配' if r['complete'] else '部分匹配'}\n缺失: {', '.join(r['missing']) or '无'}\n适用条件: {r['scope']}\nID: {r['identity'] or '未冻结'}")
+            if not rows:lines.append("没有精确指标匹配。可调整指标ID或导出新需求；未匹配不等于没有语义相近的算法。")
+            self.results.setPlainText("\n\n".join(lines))
+        except Exception as e:QMessageBox.warning(self,"需求检查",str(e))
+    def export(self):
+        try:
+            need=self.need()
+            paths=[self.paths[i.row()] for i in self.samples.selectedIndexes()]
+            if len(paths)>MAX_SAMPLES:raise ValueError("最多选择3张代表图")
+            if paths and not self.consent.isChecked():raise ValueError("请先确认样例可用于AI协作")
+            dest,_=QFileDialog.getSaveFileName(self,"保存开发协作包","custom-analysis-request.zip","ZIP (*.zip)")
+            if not dest:return
+            export_request(need,paths,dest)
+            QMessageBox.information(self,"已导出","请自行打开ChatGPT网页，上传此ZIP，要求按CHATGPT_REQUEST.txt创建候选算法ZIP。再返回外部算法审核入口导入。无自动上传。")
+        except Exception as e:QMessageBox.warning(self,"导出失败",str(e))
+    def open_external(self):
+        from extension_dialog import ExtensionDialog
+        ExtensionDialog(self.registry,self).exec()

@@ -188,6 +188,7 @@ class Window(QMainWindow):
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon);self.combo.setMinimumContentsLength(12)
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.category.currentIndexChanged.connect(self.filter_algorithms)
+        self.custom_request_button=QPushButton("没有合适算法？自定义需求");self.custom_request_button.clicked.connect(self.open_custom_request);ll.addWidget(self.custom_request_button)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
         calibration=QHBoxLayout();ll.addLayout(calibration)
         self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);calibration.addWidget(self.param_button)
@@ -233,6 +234,9 @@ class Window(QMainWindow):
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center);split.setStretchFactor(0,0);split.setStretchFactor(1,1);split.setSizes([300,920]); self.info()
+    def open_custom_request(self):
+        from custom_request_dialog import CustomRequestDialog
+        CustomRequestDialog(self.registry,self.paths,self).exec()
     def open_validation(self):
         if not self.root or self.result_kind not in SPECS or self.single_preview:return
         try:
@@ -602,7 +606,7 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.category,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
         self.unlock.setEnabled(not yes and bool(self.project))
         if self.project:
