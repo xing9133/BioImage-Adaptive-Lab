@@ -11,7 +11,7 @@ class SpecialistCorrectionDialog(QDialog):
         super().__init__(parent);self.session=SpecialistCorrection(source,run,row);self.saved_path=None
         self.setWindowTitle("专项Mask人工精修");self.resize(1080,740)
         layout=QVBoxLayout(self);layout.setContentsMargins(16,16,16,16)
-        hint=QLabel("拖动画笔补充或擦除；多边形逐点选取后点击完成（Ctrl+Enter）；Ctrl+Z撤销。原始图及自动结果不修改。修正后点击重新定量，保存时再次重算。")
+        hint=QLabel("拖动画笔补充或擦除；多边形逐点选取后点击完成（Ctrl+Enter）；Ctrl+Z撤销（最近最多50步，受缓存大小限制）。原始图及自动结果不修改。修正后点击重新定量，保存时再次重算。")
         hint.setWordWrap(True);layout.addWidget(hint)
         tools=QHBoxLayout();layout.addLayout(tools)
         self.mode=QComboBox()
@@ -50,7 +50,7 @@ class SpecialistCorrectionDialog(QDialog):
         else:a=compose_mask(a,self.session.mask,self.session.kind,.4)
         self.corrected.set_image(a)
     def dirty(self):
-        self.render();self.undo.setEnabled(bool(self.session.actions));self.save_button.setEnabled(False)
+        self.render();self.undo.setEnabled(bool(self.session.undo_stack));self.save_button.setEnabled(False)
         for i in range(self.table.rowCount()):self.table.setItem(i,2,QTableWidgetItem("待重算"))
         self.status.setText("Mask已修改，请重新定量；指标不沿用旧数值。")
     def edit(self,x,y):
@@ -59,7 +59,7 @@ class SpecialistCorrectionDialog(QDialog):
     def undo_action(self):
         if self.session.undo():self.dirty()
     def recalculate(self):
-        self.undo.setEnabled(bool(self.session.actions))
+        self.undo.setEnabled(bool(self.session.undo_stack))
         try:
             values,_=self.session.remeasure()
             self.table.setRowCount(len(values))

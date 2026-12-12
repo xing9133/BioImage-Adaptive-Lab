@@ -79,7 +79,7 @@ class NCCorrection:
         if positive:p[disk&(p==0)&(q==0)]=label
         else:p[disk&(p==label)]=0
         if np.array_equal(p,old):return False
-        self.undo_stack.append(("paint",region,x0,x1,y0,y1,old))
+        self.remember_undo(("paint",region,x0,x1,y0,y1,old))
         self.actions.append(dict(action="paint",label=label,region=region,x=x,y=y,radius_px=radius,positive=bool(positive)))
         return True
 
@@ -88,9 +88,15 @@ class NCCorrection:
         nidx=np.flatnonzero(self.n==label);cidx=np.flatnonzero(self.c==label)
         if not label or not(nidx.size or cidx.size):return False
         self.n.flat[nidx]=0;self.c.flat[cidx]=0
-        self.undo_stack.append(("remove",label,nidx,cidx))
+        self.remember_undo(("remove",label,nidx,cidx))
         self.actions.append(dict(action="exclude_cell",label=label))
         return True
+
+    def remember_undo(self,entry):
+        self.undo_stack.append(entry)
+        while len(self.undo_stack)>50 or (len(self.undo_stack)>1 and
+            sum(v.nbytes for e in self.undo_stack for v in e if isinstance(v,np.ndarray))>64*1024*1024):
+            self.undo_stack.pop(0)
 
     def undo(self):
         if not self.undo_stack:return False

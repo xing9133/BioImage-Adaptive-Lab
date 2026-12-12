@@ -70,7 +70,14 @@ class AIServiceDialog(QDialog):
         self.output=QPlainTextEdit();self.output.setReadOnly(True);layout.addWidget(self.output,2)
         self.package_button=QPushButton("生成待审核候选ZIP");self.package_button.setVisible(bool(self.expected_metrics));self.package_button.setEnabled(False);self.package_button.clicked.connect(self.package);layout.addWidget(self.package_button)
         close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
+        # Consent belongs to the displayed payload and destination, not a prior edit.
+        for signal in (self.provider.currentIndexChanged,self.url.textChanged,self.model.textChanged,
+                       self.field.currentIndexChanged,self.env.textChanged,self.prompt.textChanged,
+                       self.tokens.valueChanged,self.requests.valueChanged,self.timeout.valueChanged):
+            signal.connect(self.invalidate_consent)
         self.update_status()
+    def invalidate_consent(self,*args):
+        self.consent.setChecked(False);self.image_consent.setChecked(False)
     def show_image(self,*args):
         im=self.images[self.image_combo.currentData()];p=QPixmap();p.loadFromData(im.png,"PNG")
         self.image_preview.setPixmap(p.scaled(480,160,Qt.KeepAspectRatio,Qt.SmoothTransformation))
@@ -120,15 +127,16 @@ class AIServiceDialog(QDialog):
             if not self.consent.isChecked():raise ValueError("请确认本次文本发送及计费")
             if QMessageBox.question(self,"确认API请求",c["base_url"]+"\n模型："+c["model"]+"\n"+("仅发送连接测试文本。" if test else f"将发送当前编辑区完整文本及 {len(images)} 张图像。")+"\n可能产生费用，失败不自动重试。")!=QMessageBox.Yes:return
             self.consent.setChecked(False);self.image_consent.setChecked(False)
+            self.request_is_test=bool(test)
             self.worker=AIWorker(self.budget,c,key,text,self,images=images)
             self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
-            for b in (self.send_button,self.test_button,self.save_button,*self.credential_buttons):b.setEnabled(False)
+            self.set_request_busy(True)
             self.complete_text=None;self.package_button.setEnabled(False);self.output.clear();self.update_status("正在请求…");self.worker.start()
         except Exception as e:QMessageBox.warning(self,"AI请求",str(e))
     def update_status(self,prefix=""):
         self.status.setText(prefix+" 会话请求尝试 "+str(self.budget.attempts)+"；服务返回累计token "+str(self.budget.usage.get("total_tokens",0))+"；用量未知 "+str(self.budget.unknown_usage)+" 次。不是金额硬上限。")
     def complete(self,r):
-        self.complete_text=r["text"] if r["finish_reason"]=="stop" else None
+        self.complete_text=r["text"] if r["finish_reason"]=="stop" and not self.request_is_test else None
         self.package_button.setEnabled(bool(self.complete_text and self.expected_metrics))
         self.output.setPlainText(r["text"]);self.update_status("已返回文本"+("（可能截断）" if r["finish_reason"]=="length" else "")+"。未执行代码。")
     def package(self):
@@ -142,9 +150,19 @@ class AIServiceDialog(QDialog):
                 save_candidate(self.complete_text,self.expected_metrics,path,self.parent_manifest);self.update_status("候选包已保存；尚未审核、试运行或冻结。")
         except Exception as e:QMessageBox.warning(self,"候选包",str(e))
     def fail(self,msg):
+        self.complete_text=None;self.package_button.setEnabled(False)
         self.output.setPlainText(msg);self.update_status("请求失败。")
+    def set_request_busy(self,busy):
+        for b in (self.send_button,self.test_button,self.save_button,*self.credential_buttons,
+                  self.provider,self.model,self.env,self.key,self.tokens,self.requests,self.timeout,
+                  self.prompt,self.consent,self.image_consent):b.setEnabled(not busy)
+        self.url.setEnabled(not busy)
+        self.field.setEnabled(not busy and self.provider.currentData()=="compatible")
+        if hasattr(self,"image_combo"):self.image_combo.setEnabled(not busy)
     def finished(self):
-        for b in (self.send_button,self.test_button,self.save_button,*self.credential_buttons):b.setEnabled(True)
+        worker=self.worker;self.worker=None
+        self.set_request_busy(False)
+        if worker:worker.deleteLater()
     def reject(self):
         if self.worker and self.worker.isRunning():return
         self.key.clear();super().reject()

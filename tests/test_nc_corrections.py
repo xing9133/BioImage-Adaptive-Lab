@@ -41,3 +41,12 @@ class NCCorrectionTests(unittest.TestCase):
         s=self.s;s.remove(s.ids()[0])
         Image.fromarray(np.zeros((850,850,3),np.uint8)).save(self.src)
         with self.assertRaises(ValueError):s.save("test")
+
+    def test_bounded_undo_keeps_old_edits(self):
+        s=self.s;label=s.ids()[0];before=s.n.copy()
+        for i in range(55):self.assertTrue(s.paint(label,"nucleus",700,700,2,i%2==0))
+        self.assertEqual(len(s.undo_stack),50);self.assertEqual(len(s.actions),55)
+        for _ in range(50):self.assertTrue(s.undo())
+        self.assertFalse(s.undo());self.assertEqual(len(s.actions),5)
+        yy,xx=np.ogrid[:850,:850];before[(xx-700)**2+(yy-700)**2<=4]=label
+        self.assertTrue(np.array_equal(s.n,before))

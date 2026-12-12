@@ -48,3 +48,14 @@ class CorrectionTest(unittest.TestCase):
         self.assertFalse(self.c.add_point(15,15))
         self.assertFalse(self.c.delete_point(99,79))
         with self.assertRaises(ValueError):self.c.paint(-1,0,5,True)
+
+    def test_bounded_undo_keeps_applied_audit(self):
+        c=self.c;initial=c.mask.copy()
+        for i in range(55):self.assertTrue(c.paint(50,50,2,i%2==0))
+        self.assertEqual(len(c.actions),55);self.assertEqual(len(c.undo_stack),50)
+        for _ in range(50):self.assertTrue(c.undo())
+        self.assertFalse(c.undo());self.assertEqual(len(c.actions),5)
+        expected=initial.copy();yy,xx=np.ogrid[:80,:100];expected[(xx-50)**2+(yy-50)**2<=4]=255
+        self.assertTrue(np.array_equal(c.mask,expected))
+        out=c.save("Synthetic bounded undo")
+        self.assertEqual(len(json.loads((out/"audit.json").read_text(encoding="utf-8"))["actions"]),5)

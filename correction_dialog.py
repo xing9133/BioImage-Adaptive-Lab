@@ -13,7 +13,7 @@ class CorrectionDialog(QDialog):
         self.setWindowTitle("Transwell · 人工精修");self.resize(1120,760)
         layout=QVBoxLayout(self);layout.setContentsMargins(18,18,18,18);layout.setSpacing(10)
         title=QLabel("人工精修 · 自动结果保留");title.setObjectName("heading");layout.addWidget(title)
-        hint=QLabel("计数点和染色面积分别修正；添加细胞不自动填充面积。滚轮缩放，浏览模式可拖动；细胞计数单击，面积画笔可拖动；多边形逐点选取后完成，Ctrl+Z撤销。")
+        hint=QLabel("计数点和染色面积分别修正；添加细胞不自动填充面积。滚轮缩放，浏览模式可拖动；细胞计数单击，面积画笔可拖动；多边形逐点选取后完成，Ctrl+Z撤销（最近最多50步，受缓存大小限制）。")
         hint.setWordWrap(True);layout.addWidget(hint)
         tools=QHBoxLayout();layout.addLayout(tools)
         self.mode=QComboBox()
@@ -65,7 +65,7 @@ class CorrectionDialog(QDialog):
                              f"自动面积：{m['auto_area_px2']} px²\n修正面积：{m['positive_area_px2']} px² ({m['positive_area_percent']:.2f}%)\n"
                              f"Mask 外计数点：{m['points_outside_mask']}（需复核）\n"
                              "此处仅显示人工修正候选结果，不覆盖原始分析。")
-        self.undo.setEnabled(bool(self.session.actions))
+        self.undo.setEnabled(bool(self.session.undo_stack))
         self.table.setRowCount(len(self.session.points))
         for i,p in enumerate(self.session.points):
             for j,k in enumerate(("id","x","y")):self.table.setItem(i,j,QTableWidgetItem(str(p[k])))

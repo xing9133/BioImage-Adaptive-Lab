@@ -61,6 +61,13 @@ class Correction:
         self.next_id=max((p["id"] for p in self.points),default=0)+1
         self.actions=[]; self.undo_stack=[]
 
+    def remember_undo(self,entry):
+        # Only undo storage is evicted. Applied actions remain in the audit.
+        self.undo_stack.append(entry)
+        while len(self.undo_stack)>50 or (len(self.undo_stack)>1 and
+            sum(v.nbytes for e in self.undo_stack for v in e if isinstance(v,np.ndarray))>64*1024*1024):
+            self.undo_stack.pop(0)
+
     def check_source(self):
         if sha(self.source)!=self.input_hash:
             raise ValueError("原始图片已修改，请重新分析")
@@ -83,7 +90,7 @@ class Correction:
         p=dict(id=self.next_id,x=x,y=y,radius_px=float(radius))
         self.next_id+=1; self.points.append(p)
         self.actions.append(dict(action="add_point",point=p.copy()))
-        self.undo_stack.append(("add",p.copy()))
+        self.remember_undo(("add",p.copy()))
         return True
 
     def delete_point(self,x,y,tolerance=30):
@@ -94,7 +101,7 @@ class Correction:
         if (p["x"]-x)**2+(p["y"]-y)**2>tolerance**2:return False
         self.points.pop(i)
         self.actions.append(dict(action="delete_point",point=p.copy()))
-        self.undo_stack.append(("delete",i,p.copy()))
+        self.remember_undo(("delete",i,p.copy()))
         return True
 
     def paint(self,x,y,radius,positive):
@@ -108,7 +115,7 @@ class Correction:
         disk=(xx-x)**2+(yy-y)**2<=radius**2
         patch[disk]=255 if positive else 0
         if np.array_equal(patch,old):return False
-        self.undo_stack.append(("paint",x0,x1,y0,y1,old))
+        self.remember_undo(("paint",x0,x1,y0,y1,old))
         self.actions.append(dict(action="paint_mask",x=x,y=y,radius_px=radius,positive=bool(positive)))
         return True
 
@@ -136,7 +143,7 @@ class Correction:
         patch=self.mask[y0:y1,x0:x1];old=patch.copy()
         patch[selected>0]=255 if positive else 0
         if np.array_equal(old,patch):return False
-        self.undo_stack.append(("paint",x0,x1,y0,y1,old))
+        self.remember_undo(("paint",x0,x1,y0,y1,old))
         self.actions.append(dict(action="polygon_mask" if polygon else "stroke_mask",points=[list(p) for p in pts],
                                  radius_px=radius,positive=bool(positive),rasterization="opencv_line8_v1"))
         return True
