@@ -39,6 +39,9 @@ def compare(registry,candidate,paths,destination,progress=lambda *args:None):
         if x.get("input_sha256")!=h or y.get("input_sha256")!=h or sha(paths[i])!=h:raise ValueError("试运行期间原图发生改变")
         r={"field":i+1,"input_sha256":h,"baseline_status":x["status"],"candidate_status":y["status"],"baseline_folder":x["folder"],"candidate_folder":y["folder"]}
         if x["status"]==y["status"]=="OK":
+            for side,run,entry in (("baseline",a,x),("candidate",b,y)):
+                for filename,key in (("mask.png","mask"),("objects.csv","objects")):
+                    r[side+"_"+key+"_sha256"]=sha(run/entry["folder"]/filename)
             for k in METRICS[kind]:
                 v,w=scalar(x.get(k)),scalar(y.get(k))
                 r.update({"old_"+k:v,"new_"+k:w,"delta_"+k:w-v if v is not None and w is not None else None})

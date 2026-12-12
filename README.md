@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 3 / v0.4.1-dev
+科研图像自适应定量工作站 · Stage 3 / v0.4.2-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -49,3 +49,5 @@ Research use only; not clinically validated.
 
 ## Stage 4：受控算法策略扩展
 核质比1.1.0增加绿色信号引导的核种子分水岭候选策略（默认仍为原核周方法），支持通过数值提案切换，尚需真实图像验证。
+
+人工参考集评分：详见 [验证规范](docs/reference-validation.md)，提供独立标注模板、封存哈希与新旧算法评分CLI。
