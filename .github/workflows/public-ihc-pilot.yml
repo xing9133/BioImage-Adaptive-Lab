@@ -1,0 +1,29 @@
+name: Public IHC pilot
+on:
+  push:
+    paths:
+      - public_ihc_pilot.py
+      - .github/workflows/public-ihc-pilot.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python public_ihc_pilot.py public-pilot-output
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: public-ihc-pilot-report
+          path: |
+            public-pilot-output/public-pilot.json
+            public-pilot-output/specialist-validation-*/field-scores.csv
+            public-pilot-output/specialist-validation-*/validation.json
+          retention-days: 14

@@ -1,0 +1,3 @@
+# 公共真实图像验证：LyNSeC 1 pilot
+原始数据 https://zenodo.org/records/8065174 ，CC BY 4.0，Naji et al., HoLy-Net, Comput Biol Med 2024;170:107978, DOI 10.1016/j.compbiomed.2024.107978。原始发布的IHC子集含379张512×512 RGB图、逐核轮廓及标记类别，含CD3/Ki67/ERG；原始记录明确1为阴性、2为阳性。采用 https://huggingface.co/datasets/MedOtter/LyNSeC 的PNG重编码（保留RGB、实例及类别标签）。公开试验固定取lynsec1_ihc最前3行，预设参数和5px点容差，不挑图、不调参；混合标记，未核实每图标记类型，不声称Ki67专项验证。下载仅在独立公共试验workflow或用户显式执行脚本时发生，主软件离线。每个文件下载上限8MiB；不上传图像，只上传评分报告。运行失败须明确报告，不自动替换数据或伪造结果。非代表性留出样本，不证明真实生物学准确性。原始参考由作者标注，独立于本软件。
+另：BODIPY样图与方法 https://github.com/maxBombrun/lipidDroplets （需进一步核查数据授权及原始人工标注）；MitoSegNet论文 https://pmc.ncbi.nlm.nih.gov/articles/PMC7554024/ （训练测试图像需申请，不把模型输出作为独立真值）。尚未下载或验证这两套。
