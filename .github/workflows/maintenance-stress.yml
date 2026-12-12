@@ -1,0 +1,29 @@
+name: Large image maintenance stress
+on:
+  push:
+    paths:
+      - maintenance_stress.py
+      - .github/workflows/maintenance-stress.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt psutil==6.1.1
+      - run: python maintenance_stress.py maintenance-stress.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maintenance-stress-${{ matrix.os }}
+          path: maintenance-stress.json
+          retention-days: 30

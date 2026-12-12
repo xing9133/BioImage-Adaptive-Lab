@@ -17,7 +17,7 @@ class AIWorker(QThread):
 
 class AIServiceDialog(QDialog):
     def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None,images=(),parent_manifest=None):
-        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None;self.images=tuple(images);self.parent_manifest=parent_manifest
+        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None;self.images=tuple(images);self.parent_manifest=parent_manifest;self.request_is_test=False
         self.setWindowTitle("AI服务 · 图像协作" if self.images else "AI服务 · 文本协作");self.resize(850,780)
         layout=QVBoxLayout(self)
         hint=QLabel(("仅在确认后发送下方预览的无损RGB图像及文本，像素仍可能含敏感信息。" if self.images else "仅主动发送下方可见文本，不上传图片或文件。")+"不执行返回代码。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
@@ -72,7 +72,7 @@ class AIServiceDialog(QDialog):
         close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
         # Consent belongs to the displayed payload and destination, not a prior edit.
         for signal in (self.provider.currentIndexChanged,self.url.textChanged,self.model.textChanged,
-                       self.field.currentIndexChanged,self.env.textChanged,self.prompt.textChanged,
+                       self.field.currentIndexChanged,self.env.textChanged,self.key.textChanged,self.prompt.textChanged,
                        self.tokens.valueChanged,self.requests.valueChanged,self.timeout.valueChanged):
             signal.connect(self.invalidate_consent)
         self.update_status()
