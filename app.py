@@ -17,6 +17,9 @@ from result_dialog import ResultSelectionDialog
 from adaptive_dialog import AdaptiveDialog
 from matching import match_frozen,PROTOCOLS
 from extension_dialog import ExtensionDialog
+from specialist_packages import SPECS
+from specialist_parameters import StarterParameters
+from specialist_local import run_local,export_local_summary,export_local_review
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -34,13 +37,15 @@ QProgressBar::chunk { background:#167c83; border-radius:5px; }
 """
 class Worker(QThread):
     progress=Signal(int,int,object); done=Signal(object,object); failed=Signal(str)
-    def __init__(self,kind,files,dest,project=None,registry=None):
-        super().__init__(); self.kind=kind; self.files=files; self.dest=dest; self.project=project; self.registry=registry
+    def __init__(self,kind,files,dest,project=None,registry=None,params=None):
+        super().__init__(); self.kind=kind; self.files=files; self.dest=dest; self.project=project; self.registry=registry; self.params=params
     def run(self):
         try:
             callback=lambda i,n,r:self.progress.emit(i,n,r)
             if self.project:
                 root,rows=self.registry.run_project(self.project,self.files,callback)
+            elif self.kind in SPECS:
+                root,rows=run_local(self.kind,self.files,self.dest,self.params,callback)
             else:
                 root,rows=run_batch(self.kind,self.files,self.dest,callback)
             self.done.emit(root,rows)
@@ -125,6 +130,7 @@ class Window(QMainWindow):
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
         self.registry=Registry()
+        self.specialist_params={}
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
         central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(24,18,24,18); main.setSpacing(12)
         title=QLabel("BioImage Adaptive Lab"); title.setObjectName("heading"); main.addWidget(title)
@@ -145,8 +151,10 @@ class Window(QMainWindow):
         ll.addWidget(QLabel("02  选择专项算法"))
         self.combo=QComboBox()
         for k,v in CATALOG.items(): self.combo.addItem(v["name"],k)
+        for k,v in SPECS.items(): self.combo.addItem(v["name"]+" · 候选",k)
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
+        self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);ll.addWidget(self.param_button)
         self.one=QPushButton("预分析当前图片"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
         self.start=QPushButton("批量分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
         self.bar=QProgressBar(); self.bar.setRange(0,100); ll.addWidget(self.bar)
@@ -189,12 +197,27 @@ class Window(QMainWindow):
         AdaptiveDialog(self.registry,self).exec()
     def open_library(self):
         LibraryDialog(self.registry,self).exec()
+    def calibrate_specialist(self):
+        kind=self.combo.currentData()
+        if kind not in SPECS:return False
+        d=StarterParameters(kind,self)
+        if kind in self.specialist_params:
+            for key,value in self.specialist_params[kind].items():
+                w=d.fields[key]
+                if isinstance(w,QComboBox):w.setCurrentIndex(w.findData(value))
+                else:w.setText(str(value))
+        if not d.exec():return False
+        if self.specialist_params.get(kind)!=d.result_params:self.clear_results()
+        self.specialist_params[kind]=dict(d.result_params);self.info();return True
+
     def match_project(self):
         if self.project:
             QMessageBox.information(self,"已锁定","当前项目已锁定，不能自动替换算法。");return
         if not self.paths:
             QMessageBox.information(self,"匹配算法","请先导入图片。");return
         kind=self.combo.currentData()
+        if kind in SPECS:
+            QMessageBox.information(self,"专项候选","当前本地专项为候选预览；冻结外部版本请在算法中心复用。");return
         if QMessageBox.question(self,"确认适用条件",PROTOCOLS[kind]+"\n确认以上实验及成像条件一致？软件不能自动判断生物学通道含义。")!=QMessageBox.Yes:return
         try:
             result=match_frozen(self.registry,kind,self.paths,True)
@@ -223,6 +246,7 @@ class Window(QMainWindow):
                 lock=self.registry.project_lock(folder)
             else:
                 kind=self.combo.currentData()
+                if kind in SPECS:raise ValueError("专项本地候选尚未接入项目冻结；请使用外部冻结版本入口")
                 pid=self.registry.active(kind)
                 m=json.loads(self.registry.get(pid)["manifest"])
                 if QMessageBox.question(self,"锁定实验项目","将此目录永久锁定为 "+m["name"]+" · "+m["version"]+"？\n换版本请建立新的重分析目录。")!=QMessageBox.Yes:return
@@ -236,7 +260,15 @@ class Window(QMainWindow):
         self.reset(); self.project=None; self.combo.setEnabled(True); self.info()
         self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
     def info(self):
-        x=CATALOG[self.combo.currentData()]
+        kind=self.combo.currentData()
+        if kind in SPECS:
+            self.scope.setText(SPECS[kind]["scope"]+"\n"+("本次会话参数已校准" if kind in self.specialist_params else "首次使用须校准参数"))
+            self.param_button.setVisible(True)
+            self.channel.setEnabled(True)
+            if self.result_kind and self.result_kind!=kind:self.clear_results()
+            return
+        self.param_button.setVisible(False)
+        x=CATALOG[kind]
         if self.project:
             try: x=json.loads(self.registry.get(self.registry.project_lock(self.project)["package_id"])["manifest"])
             except Exception: pass
@@ -256,6 +288,10 @@ class Window(QMainWindow):
     def open_results(self):
         if not self.root:return
         try:
+            if self.result_kind in SPECS:
+                path,_=QFileDialog.getSaveFileName(self,"保存专项候选结果","specialist-results.csv","CSV (*.csv)")
+                if path:export_local_summary(self.root,[self.paths[i] for i in self.result_indices],path);self.status.setText("专项候选汇总已保存："+path)
+                return
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
             d=ResultSelectionDialog(self.root,sources,self)
             if d.exec() and d.saved_path:self.status.setText("视野汇总已保存："+str(d.saved_path))
@@ -267,7 +303,7 @@ class Window(QMainWindow):
         row=self.rows[self.result_indices.index(i)]
         folder=row["folder"]
         try:
-            versions=list_revisions(self.root,folder)
+            versions=[] if self.result_kind in SPECS else list_revisions(self.root,folder)
             revision=None
             if versions:
                 options=["仅自动分析结果"]+[v["created"]+" · "+v["id"][-8:] for v in versions]
@@ -279,7 +315,7 @@ class Window(QMainWindow):
             if QMessageBox.question(self,"确认本地导出","复核包包含原始图片字节、Mask、源码、数据及可选人工审核记录。原图可能包含显微镜元数据。软件不会自动上传；请在发送给第三方前检查隐私。是否继续？")!=QMessageBox.Yes:return
             path,_=QFileDialog.getSaveFileName(self,"保存ChatGPT复核包","BioImage-review.zip","ZIP (*.zip)")
             if not path:return
-            out=export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
+            out=export_local_review(self.paths[i],self.root,folder,path,question) if self.result_kind in SPECS else export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
             self.status.setText("复核包已保存："+str(out)+" · 请自行上传到ChatGPT")
         except Exception as e:QMessageBox.warning(self,"复核包导出",str(e))
 
@@ -334,6 +370,8 @@ class Window(QMainWindow):
             try:
                 if row.get("status")!="OK":raise ValueError(row.get("error","分析未完成"))
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
+                if self.result_kind in SPECS:
+                    if sha(folder/"overlay.png")!=row["overlay_sha256"] or sha(folder/"mask.png")!=row["mask_sha256"]:raise ValueError("专项结果文件已变更")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
         self.correct.setEnabled(self.can_correct() and not (self.worker and self.worker.isRunning()))
@@ -369,7 +407,7 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
@@ -377,6 +415,9 @@ class Window(QMainWindow):
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
+        kind=self.combo.currentData()
+        if kind in SPECS and kind not in self.specialist_params:
+            if not self.calibrate_specialist():return
         dest=self.project or QFileDialog.getExistingDirectory(self,"选择候选预览结果保存目录")
         if not dest:return
         i=self.list.currentRow()
@@ -385,7 +426,7 @@ class Window(QMainWindow):
         self.job_kind=self.combo.currentData(); self.single_preview=single
         self.clear_results(); self.preview(i)
         self.busy(True); self.bar.setValue(0); self.status.setText("正在执行统一算法…")
-        self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry)
+        self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry,dict(self.specialist_params[self.job_kind]) if self.job_kind in SPECS else None)
         self.worker.progress.connect(lambda i,n,r:(self.bar.setValue(int(i/n*100)),self.status.setText(f"{i}/{n}  {r['status']}")))
         self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail)
         self.worker.finished.connect(lambda:self.busy(False)); self.worker.start()

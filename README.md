@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.5.2-dev
+科研图像自适应定量工作站 · Stage 5 / v0.5.3-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -66,3 +66,5 @@ Research use only; not clinically validated.
 
 新增通用荧光MFI、Filipin及组织双标区域关联候选包。仅测RGB8图像，固定背景及阳性阈值；双标像素重叠不是细胞双阳性率。
 新增mCherry-GFP-LC3、MitoTracker网络和单细胞IBA1形态候选包（二维、像素单位；未验证真实图像准确性）。
+
+统一主工作台已接入10种安装自带专项候选的CPU运行、中文校准、预览、批量及AI复核包；无需Docker。外部导入Python仍走隔离容器。本地专项永久冻结与项目锁定待接入。
