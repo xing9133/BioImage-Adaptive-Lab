@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.6.7-dev
+科研图像自适应定量工作站 · Stage 5 / v0.6.8-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -84,3 +84,4 @@ IHC核识别独立研发候选与公开开发集对照；默认计算及冻结�
 外部算法V2：独立二值/实例标签层、分层预览、完整性校验和独立容器镜像。
 V2汇总型自定义算法新增可信声明式重算及独立人工修正版。
 自定义结果逐视野版本选择及单实例层逐对象重算规则2。
+Stage 6.5：可选文本AI服务配置（OpenAI、DeepSeek、兼容接口）；密钥不落普通配置文件，显式发送、用户控制token与会话次数，返回文本不执行。

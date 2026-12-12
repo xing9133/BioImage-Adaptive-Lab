@@ -1,0 +1,95 @@
+"""Explicit text request review; settings contain no secrets."""
+import os,json
+from PySide6.QtCore import QThread,Signal
+from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QLineEdit,QComboBox,QSpinBox,
+    QPlainTextEdit,QPushButton,QMessageBox,QCheckBox)
+from ai_service import DEFAULT,PRESETS,load_config,save_config,validate_config
+
+class AIWorker(QThread):
+    done=Signal(object);failed=Signal(str)
+    def __init__(self,budget,config,key,text,parent=None):
+        super().__init__(parent);self.budget=budget;self.config=config;self.key=key;self.text=text
+    def run(self):
+        try:self.done.emit(self.budget.send(self.config,self.key,self.text))
+        except Exception as e:self.failed.emit(str(e).replace(self.key,"[redacted]") if self.key else str(e))
+        finally:self.key="";self.text=""
+
+class AIServiceDialog(QDialog):
+    def __init__(self,registry,budget,parent=None,prompt=""):
+        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None
+        self.setWindowTitle("AI服务 · 文本协作");self.resize(850,780)
+        layout=QVBoxLayout(self)
+        hint=QLabel("仅主动发送下方可见文本，不上传图片或文件，不执行返回代码。使用自己的API密钥及额度。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
+        hint.setWordWrap(True);layout.addWidget(hint)
+        form=QFormLayout();layout.addLayout(form)
+        self.provider=QComboBox()
+        for label,key in (("OpenAI官方API","openai"),("DeepSeek官方API","deepseek"),("OpenAI兼容中转","compatible")):self.provider.addItem(label,key)
+        form.addRow("服务",self.provider)
+        self.url=QLineEdit();form.addRow("基础地址",self.url)
+        self.model=QLineEdit();self.model.setPlaceholderText("填写服务端支持的模型ID");form.addRow("模型",self.model)
+        self.field=QComboBox()
+        for k in ("max_completion_tokens","max_tokens"):self.field.addItem(k,k)
+        form.addRow("输出限制参数",self.field)
+        self.env=QLineEdit();form.addRow("密钥环境变量",self.env)
+        self.key=QLineEdit();self.key.setEchoMode(QLineEdit.Password);self.key.setPlaceholderText("可选：仅本次窗口使用；不保存");form.addRow("临时密钥",self.key)
+        self.tokens=QSpinBox();self.tokens.setRange(1,65536);form.addRow("单次最大输出token",self.tokens)
+        self.requests=QSpinBox();self.requests.setRange(1,1000);form.addRow("本次软件会话最大请求次数",self.requests)
+        self.timeout=QSpinBox();self.timeout.setRange(10,600);form.addRow("网络超时（秒）",self.timeout)
+        self.provider.currentIndexChanged.connect(self.preset)
+        try:c=load_config(registry.root)
+        except Exception as e:c=dict(DEFAULT);QMessageBox.warning(self,"配置未加载",str(e))
+        self.provider.setCurrentIndex(self.provider.findData(c["provider"]));self.preset()
+        self.url.setText(c["base_url"]);self.model.setText(c["model"]);self.field.setCurrentIndex(self.field.findData(c["token_field"]));self.env.setText(c["key_env"])
+        self.tokens.setValue(c["max_output_tokens"]);self.requests.setValue(c["max_requests"]);self.timeout.setValue(c["timeout_s"])
+        layout.addWidget(QLabel("准备发送的文本（请先检查，不含未授权研究数据）"))
+        self.prompt=QPlainTextEdit(prompt);layout.addWidget(self.prompt,1)
+        self.consent=QCheckBox("我已检查当前文本与服务地址，授权本次发送并承担API费用。");layout.addWidget(self.consent)
+        row=QHBoxLayout();layout.addLayout(row)
+        self.save_button=QPushButton("保存非密钥设置");self.save_button.clicked.connect(self.save);row.addWidget(self.save_button)
+        self.send_button=QPushButton("发送当前文本");self.send_button.clicked.connect(self.send);row.addWidget(self.send_button)
+        self.test_button=QPushButton("连接测试（计费请求）");self.test_button.clicked.connect(lambda:self.send(True));row.addWidget(self.test_button)
+        self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
+        self.output=QPlainTextEdit();self.output.setReadOnly(True);layout.addWidget(self.output,2)
+        close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
+        self.update_status()
+    def preset(self,*args):
+        p=self.provider.currentData();url,field=PRESETS[p]
+        self.url.setText(url);self.field.setCurrentIndex(self.field.findData(field))
+        self.url.setReadOnly(p!="compatible");self.field.setEnabled(p=="compatible")
+        self.env.setText("OPENAI_API_KEY" if p=="openai" else "DEEPSEEK_API_KEY" if p=="deepseek" else "BIOIMAGE_COMPATIBLE_API_KEY")
+        self.key.clear();self.model.clear()
+    def config(self):
+        return validate_config(dict(schema=1,provider=self.provider.currentData(),base_url=self.url.text().strip(),
+            model=self.model.text().strip(),token_field=self.field.currentData(),max_output_tokens=self.tokens.value(),
+            max_requests=self.requests.value(),timeout_s=self.timeout.value(),key_env=self.env.text().strip()))
+    def save(self):
+        try:save_config(self.registry.root,self.config());self.update_status("设置已保存；密钥未保存。")
+        except Exception as e:QMessageBox.warning(self,"AI配置",str(e))
+    def send(self,test=False):
+        if self.worker and self.worker.isRunning():return
+        try:
+            c=self.config();key=self.key.text() or os.environ.get(c["key_env"],"")
+            text="Reply with the single word OK." if test else self.prompt.toPlainText()
+            if not key:raise ValueError("请设置密钥环境变量或临时密钥")
+            if not self.consent.isChecked():raise ValueError("请确认本次文本发送及计费")
+            if QMessageBox.question(self,"确认API请求",c["base_url"]+"\n模型："+c["model"]+"\n"+("仅发送连接测试文本。" if test else "将发送当前编辑区完整文本。")+"\n可能产生费用，失败不自动重试。")!=QMessageBox.Yes:return
+            self.consent.setChecked(False)
+            self.worker=AIWorker(self.budget,c,key,text,self)
+            self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
+            for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(False)
+            self.output.clear();self.update_status("正在请求…");self.worker.start()
+        except Exception as e:QMessageBox.warning(self,"AI请求",str(e))
+    def update_status(self,prefix=""):
+        self.status.setText(prefix+" 会话请求尝试 "+str(self.budget.attempts)+"；服务返回累计token "+str(self.budget.usage.get("total_tokens",0))+"；用量未知 "+str(self.budget.unknown_usage)+" 次。不是金额硬上限。")
+    def complete(self,r):
+        self.output.setPlainText(r["text"]);self.update_status("已返回文本"+("（可能截断）" if r["finish_reason"]=="length" else "")+"。未执行代码。")
+    def fail(self,msg):
+        self.output.setPlainText(msg);self.update_status("请求失败。")
+    def finished(self):
+        for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(True)
+    def reject(self):
+        if self.worker and self.worker.isRunning():return
+        self.key.clear();super().reject()
+    def closeEvent(self,event):
+        if self.worker and self.worker.isRunning():event.ignore()
+        else:self.key.clear();super().closeEvent(event)

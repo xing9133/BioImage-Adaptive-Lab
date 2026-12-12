@@ -1,0 +1,2 @@
+# Stage 6.5 AI服务第一阶段
+高级工具→AI服务配置。官方OpenAI固定https://api.openai.com/v1及max_completion_tokens；DeepSeek固定https://api.deepseek.com及max_tokens；兼容中转填HTTPS base URL和适配的输出参数，模型ID用户按服务可用列表填写。仅Chat Completions非流式文本，不调用工具，不自动读取文件、不上传图、不执行代码、不自动重试。OpenAI store=false并非零保留承诺。明确确认请求及服务端计费；连接测试也可能计费。Python标准库HTTPS，拒绝重定向，禁用环境代理，不关闭TLS验证；需企业代理的环境可能无法连接。API响应文本及用量来自服务；未报告用量显示未知，不猜测价格。用户配置单次输出token、会话请求次数、超时；会话次数重启归零，不是费用硬上限，服务端限额仍需自行设置。超时为网络阻塞超时而非绝对总时限。非密钥配置持久化；密钥使用用户配置的环境变量或本窗口临时输入，不保存到普通文件，不读取ChatGPT/Codex登录令牌。不能将Plus订阅当API额度。独立代码不修改算法或冻结身份。测试使用模拟HTTP响应，真实API密钥未提供，不宣称已完成真实调用。
