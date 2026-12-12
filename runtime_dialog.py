@@ -1,7 +1,7 @@
 """Read-only runtime readiness and manual setup instructions."""
 import json
 from PySide6.QtCore import QThread,Signal
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QPlainTextEdit,QApplication
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QPlainTextEdit,QApplication,QFileDialog,QInputDialog,QMessageBox
 from runtime_readiness import inspect_environment,BUILD_COMMANDS
 
 class ReadinessWorker(QThread):
@@ -10,6 +10,12 @@ class ReadinessWorker(QThread):
     def run(self):
         try:self.done.emit(inspect_environment(self.registry))
         except Exception:self.done.emit({"error":"诊断未完成，请手动检查Docker服务。"})
+class BackupWorker(QThread):
+    done=Signal(object);failed=Signal(str)
+    def __init__(self,fn,args,parent=None):super().__init__(parent);self.fn=fn;self.args=args
+    def run(self):
+        try:self.done.emit(self.fn(*self.args))
+        except Exception as e:self.failed.emit(str(e))
 class RuntimeDialog(QDialog):
     def __init__(self,registry,parent=None):
         super().__init__(parent);self.registry=registry;self.worker=None
@@ -25,12 +31,41 @@ class RuntimeDialog(QDialog):
         row=QHBoxLayout();l.addLayout(row)
         self.check=QPushButton("检查本机环境");self.check.clicked.connect(self.probe);row.addWidget(self.check)
         b=QPushButton("复制构建命令");b.clicked.connect(lambda:QApplication.clipboard().setText(BUILD_COMMANDS));row.addWidget(b)
+        self.backup_button=QPushButton("备份冻结镜像");self.backup_button.clicked.connect(self.backup);row.addWidget(self.backup_button)
+        self.restore_button=QPushButton("恢复本机冻结镜像");self.restore_button.clicked.connect(self.restore);row.addWidget(self.restore_button)
         b=QPushButton("关闭");b.clicked.connect(self.reject);row.addWidget(b)
+    def set_busy(self,busy):
+        for b in (self.check,self.backup_button,self.restore_button):b.setEnabled(not busy)
+    def backup(self):
+        from external_freeze import list_frozen
+        from runtime_backup import backup
+        records=list_frozen(self.registry)
+        if not records:QMessageBox.information(self,"备份","暂无外部冻结算法");return
+        labels=[r["manifest"]["name"]+" · "+r["manifest"]["version"]+" · "+r["freeze_id"] for r in records]
+        name,ok=QInputDialog.getItem(self,"备份冻结版本","选择镜像及冻结记录",labels,0,False)
+        if not ok:return
+        dest=QFileDialog.getExistingDirectory(self,"选择本地备份父目录")
+        if dest:self.start_job(backup,(self.registry,records[labels.index(name)]["freeze_id"],dest))
+    def restore(self):
+        from runtime_backup import restore
+        dest=QFileDialog.getExistingDirectory(self,"选择本软件创建的可信本地备份目录")
+        if not dest:return
+        if QMessageBox.question(self,"恢复历史镜像","仅选择自己创建的可信备份。恢复占用磁盘空间，需要本机仍有对应冻结记录；不会自动执行镜像。继续？")!=QMessageBox.Yes:return
+        self.start_job(restore,(self.registry,dest))
+    def start_job(self,fn,args):
+        if self.worker and self.worker.isRunning():return
+        self.set_busy(True);self.status.setText("正在处理本地镜像档案…")
+        self.worker=BackupWorker(fn,args,self)
+        self.worker.done.connect(lambda r:self.output.setPlainText(str(r)))
+        self.worker.done.connect(lambda _:self.status.setText("操作完成；未执行镜像"))
+        self.worker.failed.connect(lambda msg:self.output.setPlainText("操作失败："+msg))
+        self.worker.failed.connect(lambda _:self.status.setText("操作失败"))
+        self.worker.finished.connect(lambda:self.set_busy(False));self.worker.start()
     def probe(self):
         if self.worker and self.worker.isRunning():return
-        self.check.setEnabled(False);self.status.setText("正在查询本地Docker状态…")
+        self.set_busy(True);self.status.setText("正在查询本地Docker状态…")
         self.worker=ReadinessWorker(self.registry,self)
-        self.worker.done.connect(self.complete);self.worker.finished.connect(lambda:self.check.setEnabled(True));self.worker.start()
+        self.worker.done.connect(self.complete);self.worker.finished.connect(lambda:self.set_busy(False));self.worker.start()
     def complete(self,r):
         self.status.setText("本地Linux服务可用；镜像存在不代表安全或准确性认证" if r.get("local_linux") else r.get("error","环境不可用"))
         self.output.setPlainText(json.dumps(r,ensure_ascii=False,indent=2))
