@@ -11,6 +11,7 @@ from registry import Registry
 from algorithms.seed import CATALOG,rgb8
 from viewer import ImagePane,channel_view,compose_mask,read_mask
 from correction_dialog import CorrectionDialog
+from nc_correction_dialog import NCCorrectionDialog
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -212,11 +213,18 @@ class Window(QMainWindow):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
+    def can_correct(self):
+        i=self.list.currentRow()
+        if not self.root or i not in self.result_indices or self.cached_result is None:return False
+        if self.result_kind in ("migration","invasion"):return True
+        return self.result_kind=="nc" and (self.root/self.rows[self.result_indices.index(i)]["folder"]/"instances.npz").is_file()
+
     def open_correction(self):
         i=self.list.currentRow()
-        if not self.root or i not in self.result_indices or self.result_kind not in ("migration","invasion"):return
+        if not self.can_correct():return
         try:
-            d=CorrectionDialog(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
+            cls=NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
+            d=cls(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
             if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
 
@@ -256,7 +264,7 @@ class Window(QMainWindow):
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
-        self.correct.setEnabled(self.cached_result is not None and self.result_kind in ("migration","invasion") and not (self.worker and self.worker.isRunning()))
+        self.correct.setEnabled(self.can_correct() and not (self.worker and self.worker.isRunning()))
         self.render_views()
 
     def render_views(self,*args):
@@ -290,7 +298,7 @@ class Window(QMainWindow):
     def busy(self,yes):
         for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
-        if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.cached_result is not None and self.result_kind in ("migration","invasion"))
+        if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return

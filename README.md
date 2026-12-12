@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 1 / v0.3.1-dev
+科研图像自适应定量工作站 · Stage 2 / v0.3.2-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -36,4 +36,4 @@ Research use only; not clinically validated.
 双图同步缩放及拖动、荧光通道显示、原始轮廓与Mask叠加（透明度可调）、单图预分析和批量分析已实现，待双平台验收。通道/Mask设置仅改变显示；保存的计算结果不受影响。单图预览与批量结果分别保存，不将单视野当成独立生物学重复。原始轮廓保持原合并图颜色。当前仍限制RGB8，不自动降位深。手动修正和对象级联动后续开发。
 
 ## Transwell 人工精修
-详见 [人工精修规范](docs/manual-correction.md)。仅支持迁移/侵袭，修正结果另存，不覆盖自动结果。新核质比候选算法 1.0.1 增加逐细胞实例标签保存与独立重算函数；人工ROI编辑待实现。旧冻结版本不受影响。
+详见 [人工精修规范](docs/manual-correction.md)。仅支持迁移/侵袭，修正结果另存，不覆盖自动结果。新核质比候选算法 1.0.1 增加逐细胞实例标签保存与独立重算函数；已接入人工ROI编辑（新增/排除细胞、核/胞质补擦、撤销及重算）；待双平台验收。旧冻结版本不受影响。
