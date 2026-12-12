@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 2 / v0.3.2-dev
+科研图像自适应定量工作站 · Stage 3 / v0.4.0-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -37,3 +37,6 @@ Research use only; not clinically validated.
 
 ## Transwell 人工精修
 详见 [人工精修规范](docs/manual-correction.md)。仅支持迁移/侵袭，修正结果另存，不覆盖自动结果。新核质比候选算法 1.0.1 增加逐细胞实例标签保存与独立重算函数；已接入人工ROI编辑（新增/排除细胞、核/胞质补擦、撤销及重算）；待双平台验收。旧冻结版本不受影响。
+
+## ChatGPT 网页复核
+详见 [复核数据包](docs/chatgpt-review.md)。本地手动导出单视野ZIP，可选指定人工修正版；无自动上传。返回的新版算法尚未接通可信执行审批。

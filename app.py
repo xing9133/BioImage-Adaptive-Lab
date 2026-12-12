@@ -12,6 +12,7 @@ from algorithms.seed import CATALOG,rgb8
 from viewer import ImagePane,channel_view,compose_mask,read_mask
 from correction_dialog import CorrectionDialog
 from nc_correction_dialog import NCCorrectionDialog
+from review_bundle import export_review,list_revisions
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -169,6 +170,8 @@ class Window(QMainWindow):
         result_header.addWidget(QLabel("04  视野级定量结果（需人工复核）"),1)
         self.correct=QPushButton("人工精修");self.correct.setEnabled(False)
         self.correct.clicked.connect(self.open_correction);result_header.addWidget(self.correct)
+        self.review=QPushButton("导出AI复核包");self.review.setEnabled(False)
+        self.review.clicked.connect(self.open_review);result_header.addWidget(self.review)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
@@ -213,6 +216,28 @@ class Window(QMainWindow):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
+    def open_review(self):
+        i=self.list.currentRow()
+        if not self.root or i not in self.result_indices or self.cached_result is None:return
+        row=self.rows[self.result_indices.index(i)]
+        folder=row["folder"]
+        try:
+            versions=list_revisions(self.root,folder)
+            revision=None
+            if versions:
+                options=["仅自动分析结果"]+[v["created"]+" · "+v["id"][-8:] for v in versions]
+                label,ok=QInputDialog.getItem(self,"选择复核版本","选择自动结果或某个独立人工修正版",options,0,False)
+                if not ok:return
+                if label!=options[0]:revision=versions[options.index(label)-1]["id"]
+            question,ok=QInputDialog.getMultiLineText(self,"AI复核问题","描述要重点核查的区域、误检或漏检问题（请勿填写敏感信息）")
+            if not ok:return
+            if QMessageBox.question(self,"确认本地导出","复核包包含原始图片字节、Mask、源码、数据及可选人工审核记录。原图可能包含显微镜元数据。软件不会自动上传；请在发送给第三方前检查隐私。是否继续？")!=QMessageBox.Yes:return
+            path,_=QFileDialog.getSaveFileName(self,"保存ChatGPT复核包","BioImage-review.zip","ZIP (*.zip)")
+            if not path:return
+            out=export_review(self.paths[i],self.root,folder,path,question,revision)
+            self.status.setText("复核包已保存："+str(out)+" · 请自行上传到ChatGPT")
+        except Exception as e:QMessageBox.warning(self,"复核包导出",str(e))
+
     def can_correct(self):
         i=self.list.currentRow()
         if not self.root or i not in self.result_indices or self.cached_result is None:return False
@@ -230,6 +255,7 @@ class Window(QMainWindow):
 
     def clear_results(self):
         if hasattr(self,"correct"):self.correct.setEnabled(False)
+        if hasattr(self,"review"):self.review.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
         if hasattr(self,"views"): self.render_views()
@@ -265,6 +291,7 @@ class Window(QMainWindow):
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
         self.correct.setEnabled(self.can_correct() and not (self.worker and self.worker.isRunning()))
+        self.review.setEnabled(self.cached_result is not None and not (self.worker and self.worker.isRunning()))
         self.render_views()
 
     def render_views(self,*args):
@@ -299,6 +326,7 @@ class Window(QMainWindow):
         for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
+        if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
