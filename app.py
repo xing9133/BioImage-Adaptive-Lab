@@ -523,9 +523,9 @@ class Window(QMainWindow):
         try:
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
             if self.result_kind==EXTERNAL_KIND:
-                from external_workspace import export_results
-                path,_=QFileDialog.getSaveFileName(self,"导出冻结自定义结果","external-results.csv","CSV (*.csv)")
-                if path:self.status.setText("已导出："+str(export_results(self.registry,self.project,self.root,sources,path)))
+                from external_selection_dialog import ExternalSelectionDialog
+                d=ExternalSelectionDialog(self.registry,self.project,self.root,sources,self)
+                if d.exec() and d.saved_path:self.status.setText("已导出："+str(d.saved_path))
                 return
             from result_dialog import ResultSelectionDialog
             d=ResultSelectionDialog(self.root,sources,self,specialist=self.result_kind in SPECS)

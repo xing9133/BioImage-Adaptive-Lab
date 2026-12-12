@@ -183,6 +183,17 @@ def v2_trial():
         assert np.load(run/"001/layer-red.npy",allow_pickle=False).sum()==16*255
         assert np.load(rev/"layer-red.npy",allow_pickle=False).sum()==11*255
         assert session.undo() and session.remeasure()[0]["area"]==16
+        from external_selection import export_selected
+        from review_bundle import read_rows
+        export_selected(reg,project,run,{"001":p},{"001":rev.name},root/"selected.csv")
+        selected=read_rows(root/"selected.csv")[0]
+        assert float(selected["metric_area"])==11 and float(selected["automatic_metric_area"])==16
+        assert selected["result_source"]=="MANUAL_CORRECTION"
+        (rev/"summary.csv").write_bytes(b"bad")
+        try:export_selected(reg,project,run,{"001":p},{"001":rev.name},root/"bad-selected.csv")
+        except ValueError:pass
+        else:raise AssertionError("tampered revision accepted")
+        print("V2 manual selection export and tamper refusal passed")
         print("V2 trusted remeasurement and separate audit passed")
         from external_validation import template,score
         from validation import seal_reference
