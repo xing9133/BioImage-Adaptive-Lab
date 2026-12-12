@@ -1,0 +1,2 @@
+# 自定义算法安全重算第一阶段
+仅V2冻结且无逐对象输出的汇总算法。独立JSON规则绑定freeze_id及source_sha256，显式primary_layer与metrics；每个指标必须与声明单位完全一致。可信本地操作：area_px2(px2)、instance_count(count)、area_percent(%)、overlap_px2(px2)、overlap_percent(%；交集/第一层前景)、mean_intensity(gray；指定RGB通道，原始强度)、integrated_intensity(gray*px2)。均以原图像素及独立标签计算，空均值或空分母为null。不能解释任意表达式或每细胞归属、背景校正、分类、逐对象记录。首先重算自动值并验证主Mask完全一致；失败禁止编辑。该核验不能证明语义正确，需审核规则及独立参考。笔刷只修改选定层，实例保持四连通且不覆盖其他ID；保存独立修正版，原自动输出不改。当前不自动合并修正版与汇总导出，暂以独立summary.csv和审计查看。
