@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 4 / v0.4.5-dev
+科研图像自适应定量工作站 · Stage 5 / v0.5.0-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -61,3 +61,5 @@ Research use only; not clinically validated.
 实验性外部算法Docker试运行：[隔离协议](docs/external-trial.md)。普通算法不依赖Docker，外部算法须完整试运行、人工审核后独立冻结，复用时仍走容器。
 
 [Stage 4历史真实图像回归记录](docs/stage4-regression.md)。外部算法项目锁定及复用桌面入口已接入，需实际Docker Desktop验收。
+## Stage 5 专项候选包
+[IHC核阳性率、IHC DAB面积、BODIPY脂滴](docs/specialist-starters.md)：提供源码及ZIP生成器，固定校准阈值，仍需真实图像验证。
