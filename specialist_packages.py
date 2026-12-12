@@ -43,7 +43,11 @@ SPECS={
  "microglia_morphology":dict(name="IBA1 小胶质细胞形态 · 单细胞ROI",version="0.1.0-candidate",
     metrics={"cell_area_px2":"px2","perimeter_px":"px","convex_area_px2":"px2","solidity":"ratio","circularity":"ratio estimate","major_axis_px":"px","minor_axis_px":"px","positive_mfi":"8-bit intensity","skeleton_pixels":"px count","skeleton_length_px":"px","endpoints":"count","junction_clusters":"count","isolated_skeleton_pixels":"count"},
     scope="RGB8 individually cropped isolated IBA1 cell, 2D only; rejects multiple connected components or edge contact. Connected overlap not automatically detectable; verify one cell manually. Skeleton includes soma; no Sholl or activation inference; real-image accuracy unverified.",
-    params={"channel":1,"threshold":None,"min_area":20},deps=["numpy","scikit-image"])
+    params={"channel":1,"threshold":None,"min_area":20},deps=["numpy","scikit-image"]),
+ "tissue_cell_dual":dict(name="组织双标 · 核种子逐细胞候选",version="0.1.0-candidate",
+    metrics={"valid_nuclei":"count","excluded_nuclei":"count","a_positive_cells":"count","a_b_positive_cells":"count","b_positive_percent_in_a":"% A-positive candidates","mean_b_mfi_in_a":"8-bit intensity","a_saturation_percent":"% field","b_saturation_percent":"% field"},
+    scope="Three distinct RGB8 channels: DAPI, cell marker A, target B. Nucleus-seeded bounded perinuclear proxy, not true whole-cell segmentation. A classified by positive area fraction; B by mean nuclear or proxy intensity. Excludes border nuclei. Mask shows double-positive nuclei only. Independent cell annotations required.",
+    params={"nuclear_channel":2,"channel_a":1,"channel_b":0,"nuclear_threshold":None,"threshold_a":None,"threshold_b":None,"min_nucleus_area":20,"max_nucleus_area":2000,"peak_distance":5,"roi_radius":12,"marker_fraction":0.25,"target_region":0},deps=["numpy","scipy","scikit-image"])
 }
 
 def build(kind,destination):
