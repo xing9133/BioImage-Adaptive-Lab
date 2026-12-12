@@ -22,7 +22,8 @@ def main():
     import tempfile,io,zipfile,json
     from pathlib import Path
     from PIL import Image
-    from registry import Registry,digest,sha
+    from registry import Registry,digest
+    from engine import sha
     from extension_review import import_external
     from external_runner import run_external
     with tempfile.TemporaryDirectory() as temp:
