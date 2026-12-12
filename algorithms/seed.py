@@ -1,0 +1,103 @@
+"""Candidate algorithms adapted from historical web analyses; no hidden group-dependent tuning."""
+import cv2
+import numpy as np
+import tifffile
+from PIL import Image
+from scipy import ndimage as ndi
+from skimage import morphology, measure, segmentation, feature
+from . import ihc_legacy
+
+TRANSWELL = dict(purple_threshold=20, opening_kernel=15, closing_kernel=9, min_area=350, min_sigma=3.5, max_sigma=10, num_sigma=7, log_threshold=.085, overlap=.45, center_intensity_max=125, local_contrast_min=18, min_distance=10, radius_factor=.65, center_radius=6, ring_inner=12, ring_outer=20)
+NC = dict(dapi_sigma=3, dapi_threshold=25, closing_radius=5, min_nucleus_area=500, peak_distance=23, peak_height=12, green_sigma=7, green_threshold=8, cytoplasm_inner=5, cytoplasm_outer=35, min_cytoplasm_area=200, border=5)
+IHC = dict(h_threshold=.017,min_area=12,max_area=500,bbox_padding=3,weak_threshold=.004,moderate_threshold=.010,strong_threshold=.018)
+
+CATALOG = {
+    "migration": {"name":"Transwell · 迁移", "version":"1.0.0-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"候选核计数不是人工真值；膜孔干扰需复核。"},
+    "invasion": {"name":"Transwell · 侵袭", "version":"1.0.0-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"与迁移共用算法；Matrigel 残留需复核。"},
+    "nc": {"name":"免疫荧光 · 核质比", "version":"1.0.0-candidate", "params":NC, "scope":"850×850 RGB(A) 8-bit TIFF / R目的蛋白 G鬼笔环肽 B DAPI", "warning":"核周胞质代理；未扣除背景；勿用于独立原始通道或其他尺度。"},
+    "ihc": {"name":"免疫组化 · H-score", "version":"1.0.0-candidate", "params":IHC, "scope":"8-bit RGB H-DAB / 历史40×肺组织参数", "warning":"核周矩形近似，可能混入邻近细胞；跨批次需校准。"}
+}
+
+def rgb8(path):
+    if path.suffix.lower() in (".tif",".tiff"):
+        a=tifffile.imread(path)
+    else:
+        with Image.open(path) as im:
+            a=np.asarray(im)
+    if a.dtype != np.uint8 or a.ndim != 3 or a.shape[-1] not in (3,4):
+        raise ValueError("仅接受8-bit RGB(A)合并图；不自动降位深、不猜测通道。")
+    return np.ascontiguousarray(a[:,:,:3])
+
+def transwell(a):
+    if a.shape != (1536,2048,3):
+        raise ValueError("历史参数仅适用2048×1536像素。")
+    r,g,b=a.astype(float).transpose(2,0,1)
+    m=(((r+b)/2-g)>20).astype("uint8")
+    for op,k in [(cv2.MORPH_OPEN,15),(cv2.MORPH_CLOSE,9)]:
+        m=cv2.morphologyEx(m,op,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k)))
+    m=ndi.binary_fill_holes(m)
+    lab,_=ndi.label(m); sizes=np.bincount(lab.ravel()); m=(sizes[lab]>=350)&(lab>0)
+    small=cv2.resize(g,(1024,768),interpolation=cv2.INTER_AREA)
+    blobs=feature.blob_log((255-small)/255,min_sigma=3.5,max_sigma=10,num_sigma=7,threshold=.085,overlap=.45)
+    d=ndi.distance_transform_edt(m); points=[]
+    overlay=a.copy()
+    cv2.drawContours(overlay,cv2.findContours(m.astype("uint8"),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0],-1,(0,220,0),2)
+    for y,x,s in blobs:
+        Y,X=int(y*2),int(x*2); rad=s*2*1.414
+        if d[Y,X]<max(10,rad*.65): continue
+        y0,y1=max(0,Y-30),min(1536,Y+31); x0,x1=max(0,X-30),min(2048,X+31)
+        yy,xx=np.ogrid[y0:y1,x0:x1]; rr=(yy-Y)**2+(xx-X)**2; patch=g[y0:y1,x0:x1]
+        inner=patch[rr<36]; ring=patch[(rr>144)&(rr<400)]
+        if inner.mean()>125 or ring.mean()-inner.mean()<18: continue
+        points.append(dict(id=len(points)+1,x=X,y=Y,radius_px=float(rad)))
+        cv2.circle(overlay,(X,Y),int(rad),(255,210,0),2)
+    return dict(estimated_count=len(points),positive_area_px2=int(m.sum()),positive_area_percent=float(m.mean()*100)), points, m.astype("uint8")*255, overlay
+
+def nc(a):
+    if a.shape != (850,850,3):
+        raise ValueError("历史参数仅适用850×850 RGB图。")
+    r,g,b=a.astype(float).transpose(2,0,1)
+    n=ndi.gaussian_filter(b,3)>25
+    n=morphology.binary_closing(n,morphology.disk(5)); n=ndi.binary_fill_holes(n)
+    n=morphology.remove_small_objects(n,min_size=500)
+    d=ndi.distance_transform_edt(n); pk=feature.peak_local_max(d,min_distance=23,threshold_abs=12,labels=n)
+    seed=np.zeros(n.shape,int); seed[tuple(pk.T)]=np.arange(1,len(pk)+1)
+    lab=segmentation.watershed(-d,seed,mask=n)
+    support=ndi.gaussian_filter(g,7)>8
+    dist,idx=ndi.distance_transform_edt(~n,return_indices=True); nearest=lab[tuple(idx)]
+    cm=(dist>=5)&(dist<=35)&support
+    valid=np.zeros_like(n); cy=np.zeros_like(n); cells=[]
+    for reg in measure.regionprops(lab):
+        y0,x0,y1,x1=reg.bbox
+        if min(y0,x0,850-y1,850-x1)<5 or reg.area<500: continue
+        nm=lab==reg.label; c=cm&(nearest==reg.label)
+        if c.sum()<200: continue
+        v,w=float(r[nm].mean()),float(r[c].mean())
+        if w<=0: continue
+        valid|=nm; cy|=c
+        cells.append(dict(label=reg.label,nuclear_pixels=int(nm.sum()),cytoplasmic_pixels=int(c.sum()),nuclear_mean=v,cytoplasmic_mean=w,NC=v/w))
+    overlay=a.copy()
+    overlay[segmentation.find_boundaries(valid,mode="inner")]=[0,255,255]
+    overlay[segmentation.find_boundaries(cy,mode="inner")]=[255,255,0]
+    mask=np.stack([valid*255,cy*255,np.zeros_like(n)],axis=-1).astype("uint8")
+    rs=[x["NC"] for x in cells]
+    nm=float(r[valid].mean()) if rs else None
+    cm=float(r[cy].mean()) if rs else None
+    return dict(n_nuclei=len(cells),nuclear_mean=nm,cytoplasmic_mean=cm,pooled_NC=nm/cm if cm else None,mean_cell_NC=float(np.mean(rs)) if rs else None,SD_cell_NC=float(np.std(rs,ddof=1)) if len(rs)>1 else None,median_cell_NC=float(np.median(rs)) if rs else None,red_saturation_percent=float((r==255).mean()*100)),cells,mask,overlay
+
+def analyze(kind,path):
+    a=rgb8(path)
+    if kind in ("migration","invasion"): return transwell(a)
+    if kind=="nc": return nc(a)
+    if kind=="ihc":
+        summary,cells,labels=ihc_legacy.quantify_image(path,**IHC)
+        summary.pop("image",None)
+        # Preserve original measurement algorithm; overlay only retained nuclei.
+        regions=measure.regionprops(labels)
+        keep=[reg.label for reg in regions if reg.area<=IHC["max_area"]]
+        mask=np.isin(labels,keep)
+        overlay=a.copy(); overlay[segmentation.find_boundaries(mask,mode="inner")]=[255,255,255]
+        rows=cells.drop(columns=["image"],errors="ignore").to_dict("records")
+        if not rows: summary["H_score"]=None
+        return summary,rows,mask.astype("uint8")*255,overlay
+    raise ValueError("Unknown algorithm")
