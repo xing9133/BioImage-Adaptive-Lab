@@ -16,6 +16,7 @@ from review_bundle import export_review,list_revisions
 from result_dialog import ResultSelectionDialog
 from adaptive_dialog import AdaptiveDialog
 from matching import match_frozen,PROTOCOLS
+from extension_dialog import ExtensionDialog
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -67,6 +68,7 @@ class LibraryDialog(QDialog):
         for label,fn in [("登记内置算法",self.capture),("导入 ZIP",self.import_package),("导出 ZIP",self.export_package),
                          ("人工确认并冻结",self.freeze),("设为新项目默认",self.activate)]:
             button=QPushButton(label); button.clicked.connect(fn); line.addWidget(button)
+        external=QPushButton("外部专项源码审核");external.clicked.connect(lambda:ExtensionDialog(self.registry,self).exec());layout.addWidget(external)
         close=QPushButton("完成"); close.clicked.connect(self.accept); layout.addWidget(close)
         self.refresh()
     def selected(self):
