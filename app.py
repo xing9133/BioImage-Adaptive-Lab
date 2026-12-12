@@ -260,6 +260,17 @@ class Window(QMainWindow):
             from ai_vision import prepare
             from ai_service import SessionBudget
             from ai_service_dialog import AIServiceDialog
+            if self.result_kind==EXTERNAL_KIND and self.external_frozen and self.root and i in self.result_indices and self.cached_result is not None:
+                choice,ok=QInputDialog.getItem(self,"AI协作方式","选择复核或新候选改进",["定性图像复核","改进冻结算法（文本）","改进冻结算法（原图＋轮廓）"],0,False)
+                if not ok:return
+                if choice!="定性图像复核":
+                    from ai_improvement import improvement_request
+                    question,ok=QInputDialog.getMultiLineText(self,"实际识别问题","说明误检、漏检、通道及采集条件；不填写分组及预期趋势。")
+                    if not ok:return
+                    sources={r["folder"]:self.paths[j] for r,j in zip(self.rows,self.result_indices)}
+                    prompt,images,parent=improvement_request(self.registry,self.project,self.root,sources,self.rows[self.result_indices.index(i)]["folder"],question,choice.endswith("原图＋轮廓）"))
+                    if not hasattr(self,"ai_budget"):self.ai_budget=SessionBudget()
+                    AIServiceDialog(self.registry,self.ai_budget,self,prompt=prompt,images=images,expected_metrics=parent["metrics"],parent_manifest=parent).exec();return
             paths=[self.paths[i]];labels=["Original RGB"]
             hashes=[sha(paths[0])]
             if self.root and i in self.result_indices and self.cached_result is not None:

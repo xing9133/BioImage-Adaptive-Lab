@@ -14,7 +14,7 @@ def text_prompt(need,prompt):
             "本地程序计算源码SHA256并生成待审核ZIP，禁止自行执行。指标名和单位必须完全符合确认清单。"
             "以下为原接口说明；其中ZIP交付要求替换为上述JSON输出格式。\n"+prompt+"\n确认需求：\n"+json.dumps(need,ensure_ascii=False,indent=2))
 
-def build_candidate(text,expected_metrics):
+def build_candidate(text,expected_metrics,parent_manifest=None):
     if not isinstance(expected_metrics,dict) or not expected_metrics:raise ValueError("必须先确认指标字典")
     if not isinstance(text,str) or len(text.encode("utf-8"))>MAX_BYTES:raise ValueError("候选文本过大")
     data=parse_json(text)
@@ -24,6 +24,9 @@ def build_candidate(text,expected_metrics):
     if not isinstance(source,str) or not isinstance(readme,str) or not readme.strip():raise ValueError("缺少源码或说明")
     raw=source.encode("utf-8")
     m=dict(m,source_sha256=digest(raw))
+    if parent_manifest is not None:
+        if m.get("algorithm_id")!=parent_manifest["algorithm_id"] or m.get("version")==parent_manifest["version"] or m["source_sha256"]==parent_manifest["source_sha256"]:
+            raise ValueError("改进候选必须保持算法ID、使用新版本及不同源码")
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json",canonical(m));z.writestr("algorithm.py",raw);z.writestr("README.md",readme.encode("utf-8"))
@@ -31,7 +34,7 @@ def build_candidate(text,expected_metrics):
     report,_=inspect_external(blob)
     return blob,report
 
-def save_candidate(text,expected_metrics,destination):
-    blob,report=build_candidate(text,expected_metrics)
+def save_candidate(text,expected_metrics,destination,parent_manifest=None):
+    blob,report=build_candidate(text,expected_metrics,parent_manifest)
     with Path(destination).open("xb") as f:f.write(blob)
     return report

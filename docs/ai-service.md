@@ -9,3 +9,5 @@
 可选显式保存、读取及删除API Key，使用Win32 CredWriteW/CredReadW/CredDeleteW，CRED_TYPE_GENERIC与CRED_PERSIST_LOCAL_MACHINE（当前用户、本机跨登录会话）。绑定服务类型、完整基础URL及密钥别名；更换URL或别名清空输入，不跨服务自动复用。用户重启后保存的非密钥配置加载，再点读取已保存密钥即可，无需重新输入。非Windows仍用环境变量或临时输入，无明文回退。当前用户权限下的其他程序可能访问凭据；不适合共享账号；删除本地凭据不撤销远端密钥。真实Windows测试使用随机独立目标和非秘密fixture，完成后删除；无登录会话时明确跳过。参考 https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw 。
 ## 运行环境助手
 高级工具→运行环境。只读诊断CLI、本地context、Linux容器服务、V1/V2候选镜像以及每个冻结记录的准确镜像ID。状态present仅说明当前存在且未声明卷，不证明安全或算法准确性。拒绝远程Docker端点。提供固定构建命令，用户在可信源码目录手动执行；不安装、不拉取、不自动更新或删除镜像。旧镜像缺失不能依赖重建tag恢复。参见 https://docs.docker.com/desktop/setup/install/windows-install/ 与 https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/ 。
+## 已冻结自定义算法改进
+主工作台当前图像AI复核→改进冻结算法（文本或原图＋轮廓）。仅允许完整成功、父项目与所有原图/结果完整性一致的外部冻结运行。准备可审阅文本：原源码、固定参数、指标契约、当前自动指标、实际问题；无原文件名或本地路径的自动填入（源码/用户文本本身仍需人工检查）。图像仍显式同意。候选ZIP要求相同algorithm_id、不同version、不同源哈希及相同指标ID/单位；生物学含义、分母及准确性需人工审核，不能由哈希证明。无自动执行或晋升。保留原冻结项目；可用历史版本独立重分析。

@@ -16,8 +16,8 @@ class AIWorker(QThread):
         finally:self.key="";self.text="";self.images=()
 
 class AIServiceDialog(QDialog):
-    def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None,images=()):
-        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None;self.images=tuple(images)
+    def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None,images=(),parent_manifest=None):
+        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None;self.images=tuple(images);self.parent_manifest=parent_manifest
         self.setWindowTitle("AI服务 · 图像协作" if self.images else "AI服务 · 文本协作");self.resize(850,780)
         layout=QVBoxLayout(self)
         hint=QLabel(("仅在确认后发送下方预览的无损RGB图像及文本，像素仍可能含敏感信息。" if self.images else "仅主动发送下方可见文本，不上传图片或文件。")+"不执行返回代码。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
@@ -135,11 +135,11 @@ class AIServiceDialog(QDialog):
         if not self.complete_text or not self.expected_metrics:return
         try:
             from ai_candidate import build_candidate,save_candidate
-            _,report=build_candidate(self.complete_text,self.expected_metrics)
+            _,report=build_candidate(self.complete_text,self.expected_metrics,self.parent_manifest)
             if QMessageBox.question(self,"候选审核包","静态风险提示 "+str(len(report["flags"]))+" 项；仅保存候选ZIP，不安装、不执行。请在外部算法审核中检查完整源码。继续？")!=QMessageBox.Yes:return
             path,_=QFileDialog.getSaveFileName(self,"保存候选包","ai-candidate.zip","ZIP (*.zip)")
             if path:
-                save_candidate(self.complete_text,self.expected_metrics,path);self.update_status("候选包已保存；尚未审核、试运行或冻结。")
+                save_candidate(self.complete_text,self.expected_metrics,path,self.parent_manifest);self.update_status("候选包已保存；尚未审核、试运行或冻结。")
         except Exception as e:QMessageBox.warning(self,"候选包",str(e))
     def fail(self,msg):
         self.output.setPlainText(msg);self.update_status("请求失败。")

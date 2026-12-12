@@ -23,3 +23,16 @@ class AICandidateTests(unittest.TestCase):
         data=self.fixture();data["source"]="import os\ndef analyze(image, params):\n    return {}\n"
         _,report=build_candidate(json.dumps(data),{"area":"px2"})
         self.assertTrue(report["flags"]);self.assertFalse(report["execution_allowed"])
+
+    def test_parent_identity(self):
+        from registry import digest
+        data=self.fixture()
+        parent=dict(data["manifest"],source_sha256=digest(data["source"].encode()))
+        with self.assertRaises(ValueError):build_candidate(json.dumps(data),{"area":"px2"},parent)
+        data["manifest"]["version"]="2"
+        with self.assertRaises(ValueError):build_candidate(json.dumps(data),{"area":"px2"},parent)
+        data["source"]+="\n# candidate change\n"
+        _,report=build_candidate(json.dumps(data),{"area":"px2"},parent)
+        self.assertEqual(report["manifest"]["version"],"2")
+        data["manifest"]["algorithm_id"]="other"
+        with self.assertRaises(ValueError):build_candidate(json.dumps(data),{"area":"px2"},parent)
