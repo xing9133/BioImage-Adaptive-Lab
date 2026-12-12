@@ -214,6 +214,25 @@ def v2_trial():
         _,report=score(reg,project,run,{"001":p},sealed,root)
         assert report["means"]["red_mask_dice"]["mean"]==1 and report["means"]["green_cells_points_f1"]["mean"]==1
         print("V2 independent analytic reference scoring and holdout exclusion passed")
+        from external_comparison import compare_external
+        revised=source.replace(">50",">150",1)
+        m2=dict(m,version="2",source_sha256=digest(revised.encode()))
+        pkg2=root/"v2-candidate.zip"
+        with zipfile.ZipFile(pkg2,"w") as z:
+            z.writestr("manifest.json",json.dumps(m2));z.writestr("algorithm.py",revised);z.writestr("README.md","synthetic changed threshold")
+        pid2=import_external(reg,pkg2)["id"]
+        cr,comp,_,_=compare_external(reg,fid,pid2,[p],root,{},"Synthetic development comparison")
+        assert comp[0]["old_area"]==16 and comp[0]["new_area"]==0 and comp[0]["delta_area"]==-16
+        assert comp[0]["primary_mask_agreement_dice"]==0
+        assert comp[0]["layer_green_cells_foreground_agreement_dice"]==1
+        assert (cr/"comparison.json").is_file()
+        print("V2 real container paired candidate comparison passed")
+        from runtime_backup import backup,verify_backup,restore
+        archive=backup(reg,fid,root/"backup")
+        record,_=verify_backup(reg,archive)
+        assert record["freeze_id"]==fid
+        assert restore(reg,archive)["status"]=="already_present"
+        print("Frozen image actual Docker save and verified existing-image restore path passed")
         (run/"001/layer-green_cells.npy").write_bytes(b"bad")
         try:verify_trial(reg,pid,run/"trial.json")
         except ValueError:pass
