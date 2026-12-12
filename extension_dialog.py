@@ -7,6 +7,8 @@ from pathlib import Path
 from external_runner import run_external
 from external_freeze import freeze_external,list_frozen,lock_external,run_frozen_external
 from external_protocol import parse_json
+from specialist_packages import SPECS,ROOT,build
+from registry import digest
 from extension_review import import_external,list_external,get_external,export_audit
 
 class ExternalWorker(QThread):
@@ -31,6 +33,7 @@ class ExtensionDialog(QDialog):
         b=QPushButton("导出审核报告");b.clicked.connect(self.audit);line.addWidget(b);self.audit_button=b
         self.trial_button=QPushButton("隔离试运行");self.trial_button.clicked.connect(self.trial);line.addWidget(self.trial_button)
         actions=QHBoxLayout();layout.addLayout(actions)
+        self.starter_button=QPushButton("生成专项候选包");self.starter_button.clicked.connect(self.starter);actions.addWidget(self.starter_button)
         self.freeze_button=QPushButton("审核后冻结");self.freeze_button.clicked.connect(self.freeze);actions.addWidget(self.freeze_button)
         self.reuse_button=QPushButton("冻结版本 · 项目复用");self.reuse_button.clicked.connect(self.reuse);actions.addWidget(self.reuse_button);actions.addStretch()
         split=QSplitter(Qt.Horizontal);layout.addWidget(split,1)
@@ -67,6 +70,19 @@ class ExtensionDialog(QDialog):
             try:export_audit(self.registry,pid,path,note)
             except Exception as e:QMessageBox.warning(self,"审核报告",str(e))
 
+    def starter(self):
+        labels=[s["name"] for s in SPECS.values()]
+        selected,ok=QInputDialog.getItem(self,"生成专项候选包","选择候选实验类型（需要独立校准及验证）",labels,0,False)
+        if not ok:return
+        kind=list(SPECS)[labels.index(selected)]
+        path,_=QFileDialog.getSaveFileName(self,"保存并登记候选源码包",kind+".zip","ZIP (*.zip)")
+        if not path:return
+        try:
+            build(kind,path);report=import_external(self.registry,path);self.refresh()
+            self.combo.setCurrentIndex(self.combo.findData(report["id"]))
+            self.status.setText("候选包已生成并登记；必须校准阈值后才可隔离试运行。")
+        except Exception as e:QMessageBox.warning(self,"生成候选包",str(e))
+
     def trial(self):
         pid=self.combo.currentData()
         if not pid or (self.worker and self.worker.isRunning()):return
@@ -76,7 +92,10 @@ class ExtensionDialog(QDialog):
             if QMessageBox.question(self,"隔离试运行","仅通过已安装的本地Docker Linux容器运行；不提供宿主执行回退。容器隔离不是绝对安全保障。请先使用非敏感校准图。继续？")!=QMessageBox.Yes:return
             note,ok=QInputDialog.getMultiLineText(self,"审核意见","填写源码审核意见及适用条件")
             if not ok or not note.strip():return
-            raw,ok=QInputDialog.getMultiLineText(self,"算法参数","输入有限数值JSON字典；无参数填{}", "{}")
+            m=report["manifest"];kind=m["algorithm_id"];initial="{}"
+            if kind in SPECS and m["source_sha256"]==digest((ROOT/(kind+".py")).read_bytes()):
+                initial=json.dumps(SPECS[kind]["params"],indent=2)
+            raw,ok=QInputDialog.getMultiLineText(self,"算法参数","将null替换为盲法校准的数值；同一批次固定参数。",initial)
             if not ok:return
             params=parse_json(raw)
             paths,_=QFileDialog.getOpenFileNames(self,"选择校准图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
@@ -86,7 +105,7 @@ class ExtensionDialog(QDialog):
             self.start_worker(run_external,(self.registry,pid,paths,dest,params,note))
         except Exception as e:QMessageBox.warning(self,"试运行",str(e))
     def controls(self):
-        return (self.combo,self.load_button,self.audit_button,self.trial_button,self.freeze_button,self.reuse_button)
+        return (self.combo,self.load_button,self.audit_button,self.trial_button,self.freeze_button,self.reuse_button,self.starter_button)
     def start_worker(self,fn,args):
         if self.worker and self.worker.isRunning():return
         self.worker=ExternalWorker(fn,args,self)

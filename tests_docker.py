@@ -53,4 +53,49 @@ def main():
         assert not registry.list()
         print("External freeze and locked container reuse: passed")
 
-if __name__=="__main__":main()
+
+def specialist_trials():
+    import tempfile,json
+    from pathlib import Path
+    from PIL import Image
+    from registry import Registry
+    from specialist_packages import build
+    from extension_review import import_external
+    from external_runner import run_external
+    from external_freeze import freeze_external,lock_external,run_frozen_external
+    with tempfile.TemporaryDirectory() as t:
+        root=Path(t);registry=Registry(root/"registry")
+        a=np.zeros((64,64,3),np.uint8);a[5:10,5:10,1]=160;a[30:34,30:34,1]=200;a[0,0,1]=220
+        p=root/"fluorescence.png";Image.fromarray(a).save(p)
+        b=np.full((64,64,3),255,np.uint8);b[20:28,20:28]=[100,60,30]
+        q=root/"ihc.png";Image.fromarray(b).save(q)
+        for kind,source,params in (
+            ("bodipy_droplets",p,{"threshold":100}),
+            ("ihc_nuclear",q,{"dab_threshold":0}),
+            ("ihc_dab_area",q,{"dab_threshold":0,"tissue_threshold":.1})):
+            package=root/(kind+".zip");build(kind,package)
+            report=import_external(registry,package)
+            out,rows=run_external(registry,report["id"],[source],root/"out",params,"Analytic synthetic fixture only")
+            assert rows[0]["status"]=="OK",rows[0]
+            assert json.loads((out/"trial.json").read_text(encoding="utf-8"))["status"]=="COMPLETE"
+            if kind=="bodipy_droplets":
+                assert rows[0]["metric_droplet_count"]==2
+                assert rows[0]["metric_positive_area_px2"]==41
+                assert rows[0]["metric_integrated_intensity"]==7200
+                fid=freeze_external(registry,report["id"],out/"trial.json","Synthetic technical reuse, not biological validation")
+                project=root/"bodipy_project";lock_external(registry,fid,project)
+                _,again=run_frozen_external(registry,project,[source])
+                for key in ("metric_droplet_count","metric_positive_area_px2","metric_integrated_intensity"):
+                    assert again[0][key]==rows[0][key]
+            elif kind=="ihc_nuclear":
+                assert rows[0]["metric_total_nuclei"]>0
+                assert rows[0]["metric_positive_nuclei"]<=rows[0]["metric_total_nuclei"]
+            else:
+                assert rows[0]["metric_positive_area_px2"]==64
+                assert rows[0]["metric_positive_percent_tissue"]==100
+            print(kind+": real container synthetic fixture passed")
+        assert not registry.list()
+
+if __name__=="__main__":
+    main()
+    specialist_trials()
