@@ -396,7 +396,7 @@ class Window(QMainWindow):
         if kind in SPECS:
             self.start.setEnabled(True);self.one.setEnabled(True)
             scope_cn={
-                "ihc_nuclear":"H-DAB核阳性分类；固定阳性阈值。",
+                "ihc_nuclear":"H-DAB核阳性候选；公开三视野核分割表现不足，必须人工审核。",
                 "ihc_dab_area":"H-DAB阳性面积及光密度代理；组织区域需复核。",
                 "bodipy_droplets":"指定通道脂滴；面积占比以视野为分母。",
                 "fluorescence_mfi":"指定通道全视野及阳性区域MFI。",
