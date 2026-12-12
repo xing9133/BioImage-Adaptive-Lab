@@ -17,4 +17,31 @@ def main():
     except TimeoutError:pass
     else:raise AssertionError("timeout not enforced")
     print("Docker synthetic analysis, non-root, read-only root, no socket/network, timeout: passed")
+
+    # Verify actual package import -> quarantine -> explicit review -> validated result.
+    import tempfile,io,zipfile,json
+    from pathlib import Path
+    from PIL import Image
+    from registry import Registry,digest,sha
+    from extension_review import import_external
+    from external_runner import run_external
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp);registry=Registry(root/"registry")
+        manifest={"schema":1,"algorithm_id":"synthetic_red_mask","name":"Synthetic red mask",
+                  "version":"0.1","input":"rgb8_array_v1","metrics":{"area":"px2"},
+                  "dependencies":["numpy"],"scope":"synthetic only","source_sha256":digest(source.encode())}
+        package=root/"algorithm.zip"
+        with zipfile.ZipFile(package,"w") as z:
+            z.writestr("manifest.json",json.dumps(manifest));z.writestr("algorithm.py",source);z.writestr("README.md","Synthetic fixture")
+        report=import_external(registry,package)
+        assert not report["flags"] and not report["execution_allowed"]
+        path=root/"field.png";Image.fromarray(a).save(path)
+        result,rows=run_external(registry,report["id"],[path],root/"out",{},"Synthetic CI fixture only")
+        trial=json.loads((result/"trial.json").read_text(encoding="utf-8"))
+        assert trial["status"]=="COMPLETE" and trial["expected_fields"]==1
+        assert trial["manifest"]==manifest and trial["runner_image_id"]==image
+        assert rows[0]["metric_area"]==16 and rows[0]["mask_sha256"]==sha(result/"001/mask.png")
+        assert not registry.list()
+        print("External package import, isolated execution, output integrity and no promotion: passed")
+
 if __name__=="__main__":main()

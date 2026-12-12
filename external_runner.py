@@ -89,7 +89,7 @@ def run_external(registry,pid,paths,dest,params,note,progress=lambda *args:None)
     if not paths:raise ValueError("未选择图片")
     root=Path(dest)/("external-trial-"+uuid.uuid4().hex);root.mkdir(parents=True,exist_ok=False)
     meta=dict(schema=1,package_id=pid,runner_image_id=image,params=params,review_note=note,created=stamp(),
-              status="INCOMPLETE",accuracy_certified=False,security_certified=False)
+              status="INCOMPLETE",accuracy_certified=False,security_certified=False,manifest=report["manifest"],expected_fields=len(paths))
     (root/"trial.json").write_bytes(canonical(meta))
     rows=[]
     for i,path in enumerate(paths,1):
@@ -106,6 +106,7 @@ def run_external(registry,pid,paths,dest,params,note,progress=lambda *args:None)
             Image.fromarray(overlay).save(folder/"overlay.png")
             write_csv(folder/"objects.csv",objects)
             row.update(input_sha256=h,status="OK",**{"metric_"+k:v for k,v in s.items()})
+            row["mask_sha256"]=sha(folder/"mask.png");row["overlay_sha256"]=sha(folder/"overlay.png");row["objects_sha256"]=sha(folder/"objects.csv")
         except Exception as e:
             row["error"]=str(e)[:2000]
             rows.append(row);write_csv(root/"summary.csv",rows);progress(i,len(paths),row)
