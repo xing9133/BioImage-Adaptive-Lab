@@ -14,6 +14,7 @@ from correction_dialog import CorrectionDialog
 from nc_correction_dialog import NCCorrectionDialog
 from review_bundle import export_review,list_revisions
 from result_dialog import ResultSelectionDialog
+from adaptive_dialog import AdaptiveDialog
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -126,6 +127,7 @@ class Window(QMainWindow):
         sub=QLabel("科研图像自适应定量工作站   /   本地离线 · CPU · 候选算法"); sub.setObjectName("hint"); main.addWidget(sub)
         top=QHBoxLayout(); main.addLayout(top)
         self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); top.addWidget(self.lib)
+        self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);top.addWidget(self.adaptive)
         self.project_button=QPushButton("打开 / 锁定实验项目"); self.project_button.clicked.connect(self.choose_project); top.addWidget(self.project_button)
         self.unlock=QPushButton("返回候选预览"); self.unlock.clicked.connect(self.leave_project); top.addWidget(self.unlock)
         self.project_status=QLabel("候选预览 · 未锁定项目"); self.project_status.setObjectName("hint"); top.addWidget(self.project_status,1)
@@ -178,6 +180,8 @@ class Window(QMainWindow):
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
+    def open_adaptive(self):
+        AdaptiveDialog(self.registry,self).exec()
     def open_library(self):
         LibraryDialog(self.registry,self).exec()
     def choose_project(self):
@@ -335,7 +339,7 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)

@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 3 / v0.4.0-dev
+科研图像自适应定量工作站 · Stage 3 / v0.4.1-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -43,3 +43,6 @@ Research use only; not clinically validated.
 
 ## 视野级结果版本管理
 可明确选择每个视野自动结果或一份人工修正版，再另存汇总CSV，保留来源、自动值、修正版ID、审计及父结果哈希；不自动采用最新版本，不合并生物学重复。
+
+## 参数自适应与候选对照
+新增AI算法改进工作台，导出JSON模板、导入受控参数提案、同一批校准图片新旧算法独立运行、并排识别图和差异报告。外部Python仍隔离；旧冻结项目保持原版本。详见 [参数提案](docs/parameter-proposals.md)。

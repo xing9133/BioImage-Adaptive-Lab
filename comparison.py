@@ -1,0 +1,64 @@
+"""Compare two trusted snapshots on identical input bytes; not an accuracy score."""
+import json
+import math
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from engine import sha,write_csv
+from registry import canonical,stamp
+from proposals import proposal_record
+
+METRICS={"nc":("n_nuclei","mean_cell_NC","nuclear_mean","cytoplasmic_mean","pooled_NC"),
+         "migration":("estimated_count","positive_area_px2","positive_area_percent"),
+         "invasion":("estimated_count","positive_area_px2","positive_area_percent")}
+
+def dice(a,b):
+    a=np.asarray(a,dtype=bool);b=np.asarray(b,dtype=bool)
+    if a.shape!=b.shape:raise ValueError("Mask尺寸不一致")
+    den=int(a.sum())+int(b.sum())
+    return 2*int((a&b).sum())/den if den else None
+
+def scalar(v):
+    if v in ("",None):return None
+    x=float(v)
+    return x if math.isfinite(x) else None
+
+def compare(registry,candidate,paths,destination,progress=lambda *args:None):
+    baseline,proposal=proposal_record(registry,candidate)
+    kind=proposal["kind"]
+    paths=[Path(p).resolve(strict=True) for p in paths]
+    if not paths:raise ValueError("请选择盲法校准视野")
+    inputs=[sha(p) for p in paths]
+    if len(set(inputs))!=len(inputs):raise ValueError("校准集有重复图片")
+    dest=Path(destination).resolve();dest.mkdir(parents=True,exist_ok=True)
+    a,ar=registry.run_trial(baseline,paths,dest/"baseline",lambda i,n,r:progress(i,2*n,r))
+    b,br=registry.run_trial(candidate,paths,dest/"candidate",lambda i,n,r:progress(n+i,2*n,r))
+    if len(ar)!=len(paths) or len(br)!=len(paths):raise RuntimeError("试运行不完整")
+    rows=[]
+    for i,(x,y,h) in enumerate(zip(ar,br,inputs)):
+        if x.get("input_sha256")!=h or y.get("input_sha256")!=h or sha(paths[i])!=h:raise ValueError("试运行期间原图发生改变")
+        r={"field":i+1,"input_sha256":h,"baseline_status":x["status"],"candidate_status":y["status"],"baseline_folder":x["folder"],"candidate_folder":y["folder"]}
+        if x["status"]==y["status"]=="OK":
+            for k in METRICS[kind]:
+                v,w=scalar(x.get(k)),scalar(y.get(k))
+                r.update({"old_"+k:v,"new_"+k:w,"delta_"+k:w-v if v is not None and w is not None else None})
+            with Image.open(a/x["folder"]/"mask.png") as im:old=np.asarray(im).copy()
+            with Image.open(b/y["folder"]/"mask.png") as im:new=np.asarray(im).copy()
+            if kind=="nc":
+                r["nuclear_mask_dice"]=dice(old[:,:,0],new[:,:,0])
+                r["cytoplasmic_mask_dice"]=dice(old[:,:,1],new[:,:,1])
+            else:r["mask_dice"]=dice(old,new)
+        rows.append(r)
+    # Report location is independent from both trial runs.
+    import uuid
+    root=dest/("comparison-"+uuid.uuid4().hex);root.mkdir()
+    write_csv(root/"comparison.csv",rows)
+    manifest={"schema":1,"kind":kind,"baseline_package_id":baseline,"candidate_package_id":candidate,
+              "created":stamp(),"complete":all(r["baseline_status"]==r["candidate_status"]=="OK" for r in rows),
+              "accuracy_certified":False,"n_fields":len(rows),"input_sha256":inputs,
+              "baseline_run":str(a),"candidate_run":str(b),
+              "baseline_summary_sha256":sha(a/"summary.csv"),"candidate_summary_sha256":sha(b/"summary.csv"),
+              "comparison_sha256":sha(root/"comparison.csv"),"proposal":proposal,
+              "note":"Dice measures agreement between algorithms, not accuracy against ground truth."}
+    (root/"comparison.json").write_bytes(canonical(manifest))
+    return root,rows,a,b
