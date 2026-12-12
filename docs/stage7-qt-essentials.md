@@ -1,2 +1,3 @@
 # Stage 7.4：Qt依赖精简候选
 现有requirements.txt保持不变，另建requirements-essentials.txt，仅替换PySide6==6.7.2为PySide6-Essentials==6.7.2，其余计算依赖完全相同。不修改算法执行身份、冻结记录或历史环境。独立Windows/Linux CI先安装完整Qt测量RECORD列出的文件字节，再移除Qt元包及Addons，保留Essentials和shiboken6；pip check、全套unittest及实际主窗口Qt渲染通过后才能考虑改默认依赖。该测量是已安装文件大小，不是最终EXE体积，不代表算法速度或全部磁盘占用。未打包、未在实体Windows电脑做安装验收。
+实际首轮48972719409：Linux完整Qt 595312016字节→Essentials 250373918字节，135项测试134通过、1跳过。Windows卸载后QtWidgets/QtCore DLL load failed，未通过。共享DLL可能在卸载期间丢失，但尚未确认。修订流程使用独立venv直接安装Essentials，禁用外部PYTHONPATH/PYTHONHOME和Qt插件路径，检查模块来源及实际Qt导入，重新运行完整测试和渲染。不在用户环境执行卸载。
