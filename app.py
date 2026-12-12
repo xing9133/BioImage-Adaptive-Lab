@@ -15,6 +15,7 @@ from nc_correction_dialog import NCCorrectionDialog
 from review_bundle import export_review,list_revisions
 from result_dialog import ResultSelectionDialog
 from adaptive_dialog import AdaptiveDialog
+from matching import match_frozen,PROTOCOLS
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -130,6 +131,7 @@ class Window(QMainWindow):
         self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); top.addWidget(self.lib)
         self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);top.addWidget(self.adaptive)
         self.project_button=QPushButton("打开 / 锁定实验项目"); self.project_button.clicked.connect(self.choose_project); top.addWidget(self.project_button)
+        self.match_button=QPushButton("匹配冻结算法");self.match_button.clicked.connect(self.match_project);top.addWidget(self.match_button)
         self.unlock=QPushButton("返回候选预览"); self.unlock.clicked.connect(self.leave_project); top.addWidget(self.unlock)
         self.project_status=QLabel("候选预览 · 未锁定项目"); self.project_status.setObjectName("hint"); top.addWidget(self.project_status,1)
         split=QSplitter(Qt.Horizontal); main.addWidget(split,1)
@@ -185,6 +187,31 @@ class Window(QMainWindow):
         AdaptiveDialog(self.registry,self).exec()
     def open_library(self):
         LibraryDialog(self.registry,self).exec()
+    def match_project(self):
+        if self.project:
+            QMessageBox.information(self,"已锁定","当前项目已锁定，不能自动替换算法。");return
+        if not self.paths:
+            QMessageBox.information(self,"匹配算法","请先导入图片。");return
+        kind=self.combo.currentData()
+        if QMessageBox.question(self,"确认适用条件",PROTOCOLS[kind]+"\n确认以上实验及成像条件一致？软件不能自动判断生物学通道含义。")!=QMessageBox.Yes:return
+        try:
+            result=match_frozen(self.registry,kind,self.paths,True)
+            items=result["candidates"]
+            if not items:
+                QMessageBox.information(self,"没有兼容的冻结版本","可先预分析候选算法，验证后冻结。环境不一致版本数："+str(len(result["rejected"])));return
+            names=[x["version"]+" · "+x["id"][:12]+(" · 默认" if x["active"] else "") for x in items]
+            label,ok=QInputDialog.getItem(self,"选择兼容冻结版本","仅按适用条件匹配，不代表准确率排序。",names,0,False)
+            if not ok:return
+            selected=items[names.index(label)]
+            folder=QFileDialog.getExistingDirectory(self,"选择独立实验目录")
+            if not folder:return
+            if QMessageBox.question(self,"锁定项目",selected["scope"]+"\n"+selected["warning"]+"\n确认锁定此版本？")!=QMessageBox.Yes:return
+            folder=Path(folder);lock=self.registry.lock_project(folder,kind,selected["id"])
+            self.clear_results();self.project=folder;self.combo.setEnabled(False);self.info()
+            self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
+            self.start.setText("批量分析 · 锁定版本")
+        except Exception as e:QMessageBox.warning(self,"匹配算法",str(e))
+
     def choose_project(self):
         folder=QFileDialog.getExistingDirectory(self,"选择独立实验目录（已有锁定记录将自动读取）")
         if not folder:return
@@ -340,7 +367,7 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.unlock):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)

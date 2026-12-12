@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 3 / v0.4.2-dev
+科研图像自适应定量工作站 · Stage 4 / v0.4.3-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -51,3 +51,6 @@ Research use only; not clinically validated.
 核质比1.1.0增加绿色信号引导的核种子分水岭候选策略（默认仍为原核周方法），支持通过数值提案切换，尚需真实图像验证。
 
 人工参考集评分：详见 [验证规范](docs/reference-validation.md)，提供独立标注模板、封存哈希与新旧算法评分CLI。
+
+## 冻结算法匹配
+导入图片、选择实验类型并确认通道/采集条件后，点击匹配冻结算法。检查全部图片RGB8与尺寸、可信冻结状态、完整性及运行环境。默认版本排在前面，不等于最佳准确率。用户确认后锁定项目，原图列表保留。没有兼容版时不自动执行其他算法。
