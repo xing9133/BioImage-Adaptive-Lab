@@ -96,6 +96,12 @@ def extract_nuclear_dab_values(img_rgb: np.ndarray, labels: np.ndarray) -> np.nd
 
 
 def analyze(image, params):
+    return _analyze(image,params,False)
+
+def analyze_instances(image,params):
+    return _analyze(image,params,True)
+
+def _analyze(image,params,instances):
     allowed={"dab_threshold","min_area","max_area","min_distance","max_eccentricity"}
     if set(params)-allowed or "dab_threshold" not in params:
         raise ValueError("Require fixed dab_threshold from blinded calibration; unknown parameters rejected")
@@ -112,6 +118,8 @@ def analyze(image, params):
         rows.append(dict(id=reg.label,x=float(x),y=float(y),area_px2=int(reg.area),mean_dab=float(v),positive=int(v>threshold)))
     n=len(rows);pos=sum(r["positive"] for r in rows)
     mask=np.isin(labels,[r["id"] for r in rows if r["positive"]]).astype(np.uint8)*255
-    return dict(summary=dict(total_nuclei=n,positive_nuclei=pos,positive_percent=100*pos/n if n else None,
+    result=dict(summary=dict(total_nuclei=n,positive_nuclei=pos,positive_percent=100*pos/n if n else None,
                              mean_nuclear_dab=float(values.mean()) if n else None,dab_threshold=threshold),
                 objects=rows,mask=mask)
+    if instances:result['instances']=labels.astype(np.int32)
+    return result

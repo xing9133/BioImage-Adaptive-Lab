@@ -4,6 +4,12 @@ from scipy import ndimage as ndi
 from skimage import measure,segmentation,feature,morphology
 
 def analyze(image,params):
+    return _analyze(image,params,False)
+
+def analyze_instances(image,params):
+    return _analyze(image,params,True)
+
+def _analyze(image,params,instances):
     allowed={"threshold","channel","min_area","max_area","smooth_sigma","split","peak_distance"}
     if set(params)-allowed or "threshold" not in params:raise ValueError("Require a fixed calibrated intensity threshold")
     threshold=params["threshold"];channel=params.get("channel",1)
@@ -39,7 +45,9 @@ def analyze(image,params):
         accepted.append(reg.label)
     mask=np.isin(labels,accepted)
     n=len(rows);area=int(mask.sum())
-    return dict(summary=dict(droplet_count=n,positive_area_px2=area,positive_area_percent=100*area/mask.size,
+    result=dict(summary=dict(droplet_count=n,positive_area_px2=area,positive_area_percent=100*area/mask.size,
                              mean_droplet_area_px2=area/n if n else None,mean_positive_intensity=float(raw[mask].mean()) if area else None,
                              integrated_intensity=float(raw[mask].sum()),saturated_pixel_percent=float((raw==255).mean()*100)),
                 objects=rows,mask=mask.astype(np.uint8)*255)
+    if instances:result['instances']=np.where(mask,labels,0).astype(np.int32)
+    return result

@@ -6,11 +6,11 @@ from extension_review import inspect_external
 
 ROOT=Path(__file__).resolve().parent/"specialists"
 SPECS={
- "ihc_nuclear":dict(name="IHC 核阳性率",version="0.1.0-candidate",
+ "ihc_nuclear":dict(name="IHC 核阳性率",version="0.2.0-candidate",
     metrics={"total_nuclei":"count","positive_nuclei":"count","positive_percent":"%","mean_nuclear_dab":"HED proxy","dab_threshold":"HED proxy"},
     scope="H-DAB RGB8 nuclear stain; requires fixed DAB cutoff from blinded calibration; historical pixel-scale segmentation; mask positive nuclei only; no real-image accuracy validation.",
     params={"dab_threshold":None,"min_area":20,"max_area":700,"min_distance":4,"max_eccentricity":.98},deps=["numpy","scipy","scikit-image"]),
- "bodipy_droplets":dict(name="BODIPY 脂滴",version="0.1.0-candidate",
+ "bodipy_droplets":dict(name="BODIPY 脂滴",version="0.2.0-candidate",
     metrics={"droplet_count":"count","positive_area_px2":"px2","positive_area_percent":"% field","mean_droplet_area_px2":"px2","mean_positive_intensity":"8-bit intensity","integrated_intensity":"intensity*px2","saturated_pixel_percent":"% field"},
     scope="RGB8 fluorescence, specified target channel (default green); fixed calibrated threshold; whole field, not per-cell; no background correction or physical scale; watershed optional; real-image accuracy unverified.",
     params={"threshold":None,"channel":1,"min_area":5,"max_area":5000,"smooth_sigma":0,"split":0,"peak_distance":3},deps=["numpy","scipy","scikit-image"]),

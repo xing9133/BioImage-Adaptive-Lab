@@ -14,6 +14,8 @@ from physical_scale import validate_scale,scaled_fields
 from specialists import (ihc_nuclear,ihc_dab_area,bodipy_droplets,fluorescence_mfi,filipin,
     tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)
 
+INSTANCE_KINDS={'bodipy_droplets','ihc_nuclear'}
+
 MODULES={m.__name__.split(".")[-1]:m for m in (ihc_nuclear,ihc_dab_area,bodipy_droplets,
     fluorescence_mfi,filipin,tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)}
 
@@ -58,7 +60,11 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freez
             # Reuse strict image and parameter contract, but do not execute supplied code.
             request(a,"",params)
             a.setflags(write=False)
-            result=mod.analyze(a,dict(params))
+            result=mod.analyze_instances(a,dict(params)) if kind in INSTANCE_KINDS else mod.analyze(a,dict(params))
+            instances=result.get('instances')
+            if kind in INSTANCE_KINDS:
+                if instances is None or instances.shape!=a.shape[:2] or instances.dtype!=np.int32 or np.any(instances<0):raise ValueError('实例标签无效')
+                if set(np.unique(instances))-{0}!={x['id'] for x in result['objects']}:raise ValueError('实例ID与对象列表不匹配')
             m=result["mask"]
             if m.dtype!=np.uint8 or m.shape!=a.shape[:2]:raise ValueError("Mask格式不符")
             raw=json.dumps(dict(schema=1,summary=result["summary"],objects=result["objects"],
@@ -75,6 +81,9 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freez
             row.update(input_sha256=h,status="OK",**summary,**scaled_fields(summary,scale))
             for name,key in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
                 row[key]=sha(folder/name)
+            if instances is not None:
+                np.save(folder/"instances.npy",instances,allow_pickle=False)
+                row["instances_sha256"]=sha(folder/"instances.npy")
         except Exception as e:row["error"]=str(e)[:2000]
         rows.append(row);write_csv(root/"summary.csv",rows);progress(i,len(paths),row)
     meta.update(status="COMPLETE" if all(x["status"]=="OK" for x in rows) else "PARTIAL",
@@ -96,6 +105,7 @@ def verify_local(root):
         if row["status"]=="OK":
             for f,key in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
                 if sha(root/row["folder"]/f)!=row[key]:raise ValueError("结果文件已修改")
+            if row.get("instances_sha256") and sha(root/row["folder"]/"instances.npy")!=row["instances_sha256"]:raise ValueError("实例标签已修改")
     return m,rows
 
 def export_local_summary(root,paths,destination):
@@ -120,6 +130,7 @@ def export_local_review(source,root,folder,destination,question=""):
            "automatic/provenance.json":canonical(m),"source/algorithm.py":(root/"source_snapshot"/"algorithm.py").read_bytes(),
            "source/specialist_local.py":(root/"source_snapshot"/"specialist_local.py").read_bytes()}
     for f in ("mask.png","overlay.png","objects.csv"):files["automatic/"+f]=(root/folder/f).read_bytes()
+    if selected[0].get("instances_sha256"):files["automatic/instances.npy"]=(root/folder/"instances.npy").read_bytes()
     files["REVIEW_REQUEST.txt"]=("请依据原图、Mask、源码、参数及逐对象数据复核分割与测量，不按组间趋势调参。"
         "若需要修改源码，按外部算法包规范返回候选源码，必须隔离验证；本地不会自动覆盖内置算法。"
         "本包单视野、未经准确性认证，原图可能含显微镜元数据。\n"+question).encode()

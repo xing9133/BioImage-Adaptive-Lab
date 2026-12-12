@@ -29,6 +29,8 @@ def export_selected(run,sources,selection,destination):
             # Explicitly label selected derivative; retain parent's hashes separately.
             for f,k in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
                 row["automatic_"+k]=row[k];row[k]=a["output_sha256"][f]
+            if "instances.npy" in a["output_sha256"]:
+                row["automatic_instances_sha256"]=row["instances_sha256"];row["instances_sha256"]=a["output_sha256"]["instances.npy"]
             row.update(result_source="MANUAL_CORRECTION",manual_revision=rev,manual_audit_sha256=sha(path/"audit.json"))
     with Path(destination).open("xb") as f:f.write(csv_bytes(rows))
     return Path(destination)
@@ -42,7 +44,7 @@ def export_review_selected(source,run,folder,destination,question="",revision=No
     with tempfile.TemporaryDirectory() as t:
         auto=export_local_review(source,run,folder,Path(t)/"base.zip",question)
         with zipfile.ZipFile(auto) as z:files={k:z.read(k) for k in z.namelist() if k!="review-manifest.json"}
-        for f in (*OUTPUTS,"audit.json"):files["manual/"+f]=(path/f).read_bytes()
+        for f in (*a["output_sha256"],"audit.json"):files["manual/"+f]=(path/f).read_bytes()
         files["REVIEW_REQUEST.txt"]+="\n包含人工修正：请独立复核，不按组间趋势评判。".encode()
         files["review-manifest.json"]=canonical(dict(schema=1,kind=m["algorithm"],includes_manual=True,
             source_sha256=matching[0]["input_sha256"],files_sha256={k:hashlib.sha256(v).hexdigest() for k,v in files.items()}))
