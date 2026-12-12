@@ -2,7 +2,7 @@
 import os,json
 from PySide6.QtCore import QThread,Signal
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QLineEdit,QComboBox,QSpinBox,
-    QPlainTextEdit,QPushButton,QMessageBox,QCheckBox)
+    QPlainTextEdit,QPushButton,QMessageBox,QCheckBox,QFileDialog)
 from ai_service import DEFAULT,PRESETS,load_config,save_config,validate_config
 
 class AIWorker(QThread):
@@ -15,8 +15,8 @@ class AIWorker(QThread):
         finally:self.key="";self.text=""
 
 class AIServiceDialog(QDialog):
-    def __init__(self,registry,budget,parent=None,prompt=""):
-        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None
+    def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None):
+        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None
         self.setWindowTitle("AI服务 · 文本协作");self.resize(850,780)
         layout=QVBoxLayout(self)
         hint=QLabel("仅主动发送下方可见文本，不上传图片或文件，不执行返回代码。使用自己的API密钥及额度。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
@@ -50,6 +50,7 @@ class AIServiceDialog(QDialog):
         self.test_button=QPushButton("连接测试（计费请求）");self.test_button.clicked.connect(lambda:self.send(True));row.addWidget(self.test_button)
         self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
         self.output=QPlainTextEdit();self.output.setReadOnly(True);layout.addWidget(self.output,2)
+        self.package_button=QPushButton("生成待审核候选ZIP");self.package_button.setVisible(bool(self.expected_metrics));self.package_button.setEnabled(False);self.package_button.clicked.connect(self.package);layout.addWidget(self.package_button)
         close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
         self.update_status()
     def preset(self,*args):
@@ -77,12 +78,24 @@ class AIServiceDialog(QDialog):
             self.worker=AIWorker(self.budget,c,key,text,self)
             self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
             for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(False)
-            self.output.clear();self.update_status("正在请求…");self.worker.start()
+            self.complete_text=None;self.package_button.setEnabled(False);self.output.clear();self.update_status("正在请求…");self.worker.start()
         except Exception as e:QMessageBox.warning(self,"AI请求",str(e))
     def update_status(self,prefix=""):
         self.status.setText(prefix+" 会话请求尝试 "+str(self.budget.attempts)+"；服务返回累计token "+str(self.budget.usage.get("total_tokens",0))+"；用量未知 "+str(self.budget.unknown_usage)+" 次。不是金额硬上限。")
     def complete(self,r):
+        self.complete_text=r["text"] if r["finish_reason"]=="stop" else None
+        self.package_button.setEnabled(bool(self.complete_text and self.expected_metrics))
         self.output.setPlainText(r["text"]);self.update_status("已返回文本"+("（可能截断）" if r["finish_reason"]=="length" else "")+"。未执行代码。")
+    def package(self):
+        if not self.complete_text or not self.expected_metrics:return
+        try:
+            from ai_candidate import build_candidate,save_candidate
+            _,report=build_candidate(self.complete_text,self.expected_metrics)
+            if QMessageBox.question(self,"候选审核包","静态风险提示 "+str(len(report["flags"]))+" 项；仅保存候选ZIP，不安装、不执行。请在外部算法审核中检查完整源码。继续？")!=QMessageBox.Yes:return
+            path,_=QFileDialog.getSaveFileName(self,"保存候选包","ai-candidate.zip","ZIP (*.zip)")
+            if path:
+                save_candidate(self.complete_text,self.expected_metrics,path);self.update_status("候选包已保存；尚未审核、试运行或冻结。")
+        except Exception as e:QMessageBox.warning(self,"候选包",str(e))
     def fail(self,msg):
         self.output.setPlainText(msg);self.update_status("请求失败。")
     def finished(self):
