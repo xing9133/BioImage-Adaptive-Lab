@@ -23,6 +23,7 @@ class CustomRequestDialog(QDialog):
         search=QPushButton("检查本地指标覆盖");search.clicked.connect(self.search);line.addWidget(search)
         api=QPushButton("AI文本协作");api.clicked.connect(lambda:self.api(False));line.addWidget(api)
         vision=QPushButton("AI图像协作");vision.clicked.connect(lambda:self.api(True));line.addWidget(vision)
+        codex=QPushButton("Codex协作");codex.clicked.connect(self.codex);line.addWidget(codex)
         line.addStretch()
         self.results=QPlainTextEdit();self.results.setReadOnly(True);self.results.setMaximumHeight(120);layout.addWidget(self.results)
         layout.addWidget(QLabel("可选代表图（最多3张；默认不包含任何图片）"))
@@ -38,6 +39,15 @@ class CustomRequestDialog(QDialog):
     def need(self):
         text=self.metrics.toPlainText()
         return validate_need(self.experiment.toPlainText(),self.channels.toPlainText(),self.conditions.toPlainText(),text,metric_intent=None if self.advanced_metrics.isChecked() else text)
+    def codex(self):
+        try:
+            from codex_handoff_dialog import CodexHandoffDialog
+            from ai_candidate import text_prompt
+            from custom_request import PROMPT
+            need=self.need()
+            expected={k:v["unit"] for k,v in need["metrics"].items()} if need["metric_contract_confirmed"] else None
+            CodexHandoffDialog(self,prompt=text_prompt(need,PROMPT),expected_metrics=expected).exec()
+        except Exception as e:QMessageBox.warning(self,"Codex协作",str(e))
     def api(self,vision=False):
         try:
             from ai_service import SessionBudget

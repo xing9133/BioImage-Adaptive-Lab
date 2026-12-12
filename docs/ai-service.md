@@ -3,3 +3,5 @@
 自定义需求→AI文本协作：未确认指标时只请求整理定义，不提供打包按钮；确认指标后请求纯JSON候选，用户审阅文本后可生成三文件ZIP，程序计算源码哈希并静态检查指标及源码，不自动登记、安装、试运行或冻结。截断响应不允许打包；静态风险提示需审核。图片仍通过既有手动ZIP流程。模型调用是否成功及候选质量需真实API及图像验证。
 ## 显式图像协作
 高级工具→当前图像AI复核；或自定义需求→AI图像协作。仅用户主动选择1–3张RGB8图像，单图≤4194304像素，合计无损PNG≤12MiB。不自动缩小或改位深；去除元数据及文件名，不保证匿名化。主工作台仅在原图/自动overlay的记录哈希符合时附加轮廓，否则不发送未验证轮廓。请求前显示快照预览、尺寸及哈希，独立确认文本、图像、服务商及计费。OpenAI/兼容视觉模型通过image_url data URL；DeepSeek官方文本适配器拒绝图像。连接测试不发送图像。返回仅定性建议或待审候选；不能代替实际量化。无真实密钥测试，使用模拟传输验证精确PNG字节及无路径泄露。参考 https://developers.openai.com/api/docs/guides/images-vision?api-mode=chat 。
+## Codex官方授权协作（第一阶段）
+高级工具或自定义需求→Codex协作。官方CLI自行运行codex login，官方保存并复用登录状态；本工具不读取auth.json、keyring或浏览器令牌。显式检查可信本地原生CLI，固定argv login status、无shell、15秒超时、丢弃stdout/stderr；Windows .cmd包装器请手动在终端操作。仅退出码0表示CLI报告已登录，不保证订阅、模型、额度。复制文本需求并手动交给Codex，确认指标后可粘贴完整JSON生成候选ZIP，仍须隔离审核。没有自动codex exec、代理访问本机科研文件或自动登录，后续评估官方沙盒与配置隔离后再实现。测试为模拟状态返回，不是真实账号验收。官方文档 https://learn.chatgpt.com/docs/auth 与 https://learn.chatgpt.com/docs/cli/reference 。
