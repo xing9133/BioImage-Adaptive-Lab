@@ -75,5 +75,45 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue((root/"provenance.json").exists())
         self.assertEqual(json.loads((root.parent/"algorithm-lock.json").read_text())["package_id"],self.pid)
 
+
+    def test_same_kind_rollback_preserves_project(self):
+        from registry import build_bundle
+        from algorithms.seed import CATALOG
+        import shutil
+        self.freeze()
+        first=self.root/"first"
+        self.r.lock_project(first,"nc")
+        # Only a harmless comment differs; exercises distinct code fingerprints.
+        source=self.root/"fixture_source"
+        source.mkdir()
+        source_root=Path(__file__).resolve().parents[1]
+        shutil.copytree(source_root/"algorithms",source/"algorithms")
+        shutil.copyfile(source_root/"engine.py",source/"engine.py")
+        with (source/"engine.py").open("a",encoding="utf-8") as f: f.write("\n# test snapshot revision\n")
+        newer=self.r._register(build_bundle("nc",CATALOG["nc"],source),trusted=True)
+        self.assertNotEqual(self.pid,newer)
+        self.r.freeze(newer,self.evidence,"Synthetic second version")
+        self.r.activate(newer)
+        second=self.root/"second"
+        self.r.lock_project(second,"nc")
+        with self.assertRaises(ValueError): self.r.lock_project(first,"nc",newer)
+        self.r.activate(self.pid)
+        third=self.root/"third"
+        self.r.lock_project(third,"nc")
+        self.assertEqual(self.r.project_lock(first)["package_id"],self.pid)
+        self.assertEqual(self.r.project_lock(second)["package_id"],newer)
+        self.assertEqual(self.r.project_lock(third)["package_id"],self.pid)
+
+    def test_environment_mismatch_rejected(self):
+        from unittest.mock import patch
+        self.freeze()
+        project=self.root/"locked"
+        self.r.lock_project(project,"nc")
+        with patch("registry.environment",return_value={"python":"different"}):
+            with self.assertRaisesRegex(ValueError,"运行"):
+                self.r.run_project(project,[self.root/"unused.png"])
+        self.assertFalse((project/"runs").exists())
+
+
 if __name__=="__main__":
     unittest.main()
