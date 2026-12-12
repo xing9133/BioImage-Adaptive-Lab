@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.5.7-dev
+科研图像自适应定量工作站 · Stage 5 / v0.5.8-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -72,3 +72,4 @@ Research use only; not clinically validated.
 [专项Mask精修](docs/specialist-corrections.md)：五种专项支持独立人工修正、重新测量、逐视野结果选择及AI复核。
 BODIPY与IHC核阳性率新增实例标签、对象增删、拆分合并与分类精修；使用新版运行结果。
 LC3红绿斑点及组织双标独立通道精修已接入主工作台（候选）。
+14种算法均有人工审核入口，其中组织逐细胞双标及H-score仅支持固定ROI分类审核，非完整几何编辑。

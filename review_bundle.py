@@ -104,6 +104,9 @@ def export_review(source,run,folder,destination,question="",revision=None,regist
         if hashlib.sha256(files["source/"+f]).hexdigest()!=expected:raise ValueError("算法源码快照校验失败")
     if revision:
         p,a=verify_revision(run,folder,revision,row,prov)
+        if prov["algorithm"]=="ihc":
+            expected={"mask.png","overlay.png","objects.csv","summary.csv","correction_source.py"}
+            if set(a.get("output_sha256",{}))!=expected or any(sha(p/f)!=a["output_sha256"][f] for f in expected):raise ValueError("H-score修正文件已变更")
         for f in MANUAL_FILES:
             fp=p/f
             if f in ("instances.npz","nc_instances.py") and not fp.exists():continue

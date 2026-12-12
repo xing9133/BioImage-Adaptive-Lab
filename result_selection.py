@@ -7,6 +7,7 @@ from engine import sha
 from review_bundle import read_rows,load_field,verify_revision,csv_bytes
 
 METRICS={
+    "ihc":("total_cells","negative_n","weak_n","moderate_n","strong_n","negative_pct","weak_pct","moderate_pct","strong_pct","H_score"),
     "migration":("estimated_count","positive_area_px2","positive_area_percent"),
     "invasion":("estimated_count","positive_area_px2","positive_area_percent"),
     "nc":("n_nuclei","nuclear_mean","cytoplasmic_mean","pooled_NC","mean_cell_NC","SD_cell_NC","median_cell_NC","red_saturation_percent"),
@@ -38,6 +39,9 @@ def export_summary(run,source_by_folder,selection,destination):
             out.append(dict(row,result_source="AUTOMATIC",manual_revision="",manual_audit_sha256=""))
             continue
         path,a=verify_revision(run,f,rev,row,prov)
+        if prov["algorithm"]=="ihc":
+            expected={"mask.png","overlay.png","objects.csv","summary.csv","correction_source.py"}
+            if set(a.get("output_sha256",{}))!=expected or any(sha(path/f)!=a["output_sha256"][f] for f in expected):raise ValueError("H-score修正文件已变更")
         records=read_rows(path/"summary.csv")
         if len(records)!=1 or records[0].get("status")!="MANUAL_CORRECTION":raise ValueError("修正版汇总无效")
         metrics=METRICS.get(prov["algorithm"])

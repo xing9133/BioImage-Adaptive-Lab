@@ -24,6 +24,7 @@ from specialist_measure import SUPPORTED as SPECIALIST_CORRECTIONS
 from specialist_correction_dialog import SpecialistCorrectionDialog
 from specialist_instance_dialog import InstanceCorrectionDialog
 from specialist_channel_dialog import ChannelCorrectionDialog
+from cell_class_dialog import CellClassDialog,HScoreDialog
 from specialist_channel_measure import KINDS as CHANNEL_CORRECTIONS
 from specialist_instance_measure import KINDS as INSTANCE_CORRECTIONS
 from specialist_selection import export_review_selected
@@ -416,6 +417,8 @@ class Window(QMainWindow):
         if not self.root or i not in self.result_indices or self.cached_result is None:return False
         if self.result_kind in ("migration","invasion") or self.result_kind in SPECIALIST_CORRECTIONS:return True
         row=self.rows[self.result_indices.index(i)]
+        if self.result_kind=="ihc":return True
+        if self.result_kind=="tissue_cell_dual":return bool(row.get("instances_sha256")) and (self.root/row["folder"]/"instances.npy").is_file()
         if self.result_kind in CHANNEL_CORRECTIONS:return bool(row.get("channels_sha256")) and (self.root/row["folder"]/"channels.npy").is_file()
         if self.result_kind in INSTANCE_CORRECTIONS:return bool(row.get("instances_sha256")) and (self.root/row["folder"]/"instances.npy").is_file()
         return self.result_kind=="nc" and (self.root/row["folder"]/"instances.npz").is_file()
@@ -424,7 +427,7 @@ class Window(QMainWindow):
         i=self.list.currentRow()
         if not self.can_correct():return
         try:
-            cls=ChannelCorrectionDialog if self.result_kind in CHANNEL_CORRECTIONS else InstanceCorrectionDialog if self.result_kind in INSTANCE_CORRECTIONS else SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
+            cls=HScoreDialog if self.result_kind=='ihc' else CellClassDialog if self.result_kind=='tissue_cell_dual' else ChannelCorrectionDialog if self.result_kind in CHANNEL_CORRECTIONS else InstanceCorrectionDialog if self.result_kind in INSTANCE_CORRECTIONS else SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
             d=cls(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
             if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
