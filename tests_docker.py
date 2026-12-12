@@ -120,7 +120,32 @@ def fluorescence_trials():
             assert rows[0][key]==value,rows
             print(kind+": container fixture passed")
 
+
+def morphology_trials():
+    import tempfile
+    from pathlib import Path
+    from PIL import Image
+    from registry import Registry
+    from specialist_packages import build
+    from extension_review import import_external
+    from external_runner import run_external
+    with tempfile.TemporaryDirectory() as t:
+        root=Path(t);reg=Registry(root/"db")
+        a=np.zeros((32,32,3),np.uint8)
+        a[3:6,3:6,0]=100;a[3:6,3:6,1]=100;a[10:13,10:13,0]=100
+        b=np.zeros_like(a);b[5,3:9,0]=100;b[10:20,15,1]=100;b[15,10:21,1]=100
+        p=root/"lc3.png";q=root/"morph.png";Image.fromarray(a).save(p);Image.fromarray(b).save(q)
+        for kind,src,params,key,value in (
+            ("tandem_lc3",p,dict(red_channel=0,green_channel=1,red_threshold=50,green_threshold=50,min_area=3,max_area=100,overlap_fraction=.5),"metric_dual_positive_puncta",1),
+            ("mitochondria_network",q,dict(channel=0,threshold=50,min_area=1,smooth_sigma=0),"metric_skeleton_length_px",5),
+            ("microglia_morphology",q,dict(channel=1,threshold=50,min_area=1),"metric_endpoints",4)):
+            pkg=root/(kind+".zip");build(kind,pkg);report=import_external(reg,pkg)
+            _,rows=run_external(reg,report["id"],[src],root/"out",params,"Synthetic fixture only")
+            assert rows[0]["status"]=="OK" and rows[0][key]==value,rows
+            print(kind+": container fixture passed")
+
 if __name__=="__main__":
     main()
     specialist_trials()
     fluorescence_trials()
+    morphology_trials()

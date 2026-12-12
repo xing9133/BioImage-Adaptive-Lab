@@ -30,7 +30,20 @@ SPECS={
  "tissue_dual":dict(name="组织双标荧光 · 区域关联",version="0.1.0-candidate",
     metrics={"a_area_px2":"px2","b_area_px2":"px2","overlap_area_px2":"px2","overlap_percent_a":"% A area","overlap_percent_b":"% B area","b_mfi_in_a":"8-bit intensity","b_corrected_mfi_in_a":"8-bit intensity","a_mfi_in_b":"8-bit intensity","a_corrected_mfi_in_b":"8-bit intensity","a_saturation_percent":"% field","b_saturation_percent":"% field"},
     scope="RGB8 tissue dual labeling, distinct channels A/B; fixed thresholds and backgrounds; region association only, not cell double positivity, molecular interaction or intracellular localization; mask intersection; no real-image validation.",
-    params={"channel_a":1,"channel_b":0,"threshold_a":None,"threshold_b":None,"min_area_a":5,"min_area_b":5,"background_a":None,"background_b":None},deps=["numpy","scikit-image"])
+    params={"channel_a":1,"channel_b":0,"threshold_a":None,"threshold_b":None,"min_area_a":5,"min_area_b":5,"background_a":None,"background_b":None},deps=["numpy","scikit-image"]),
+
+ "tandem_lc3":dict(name="mCherry-GFP-LC3 自噬斑点",version="0.1.0-candidate",
+    metrics={"red_puncta":"count","dual_positive_puncta":"count","red_only_classified":"count","dual_positive_percent":"% red puncta","red_only_percent":"% red puncta","green_unmatched_puncta":"count","red_puncta_area_px2":"px2","red_saturation_percent":"% field","green_saturation_percent":"% field"},
+    scope="RGB8 tandem LC3; red-anchored puncta, fixed thresholds and overlap fraction. Red-only class includes low-overlap puncta; green-only QC. Not proof of flux, per-cell count or autolysosome identity. Real-image accuracy unverified.",
+    params={"red_channel":0,"green_channel":1,"red_threshold":None,"green_threshold":None,"min_area":3,"max_area":500,"overlap_fraction":0.5},deps=["numpy","scikit-image"]),
+ "mitochondria_network":dict(name="MitoTracker 线粒体网络",version="0.1.0-candidate",
+    metrics={"network_components":"count","positive_area_px2":"px2","positive_area_percent":"% field","mean_component_area_px2":"px2","positive_mfi":"8-bit intensity","saturation_percent":"% field","skeleton_pixels":"px count","skeleton_length_px":"px","endpoints":"count","junction_clusters":"count","isolated_skeleton_pixels":"count"},
+    scope="RGB8 single target channel, 2D threshold foreground and skeleton graph; connected components not individual mitochondria; length in pixels; no membrane potential inference; no real-image validation.",
+    params={"channel":0,"threshold":None,"min_area":5,"smooth_sigma":0.0},deps=["numpy","scipy","scikit-image"]),
+ "microglia_morphology":dict(name="IBA1 小胶质细胞形态 · 单细胞ROI",version="0.1.0-candidate",
+    metrics={"cell_area_px2":"px2","perimeter_px":"px","convex_area_px2":"px2","solidity":"ratio","circularity":"ratio estimate","major_axis_px":"px","minor_axis_px":"px","positive_mfi":"8-bit intensity","skeleton_pixels":"px count","skeleton_length_px":"px","endpoints":"count","junction_clusters":"count","isolated_skeleton_pixels":"count"},
+    scope="RGB8 individually cropped isolated IBA1 cell, 2D only; rejects multiple connected components or edge contact. Connected overlap not automatically detectable; verify one cell manually. Skeleton includes soma; no Sholl or activation inference; real-image accuracy unverified.",
+    params={"channel":1,"threshold":None,"min_area":20},deps=["numpy","scikit-image"])
 }
 
 def build(kind,destination):
