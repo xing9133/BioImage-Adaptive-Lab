@@ -39,4 +39,37 @@ class DesktopSmoke(unittest.TestCase):
                 self.assertTrue(w.combo.isEnabled())
             finally: w.close()
 
+
+    def test_single_preview_maps_to_selected_image(self):
+        import numpy as np
+        from PIL import Image
+        from engine import run_batch
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t); r=Registry(root/"registry")
+            with patch("app.Registry",return_value=r): w=Window()
+            try:
+                a=root/"a.png"; b=root/"b.png"
+                Image.fromarray(np.zeros((850,850,3),np.uint8)).save(a)
+                Image.fromarray(np.full((850,850,3),5,np.uint8)).save(b)
+                w.combo.setCurrentIndex(w.combo.findData("nc"))
+                w.paths=[a,b]; w.list.addItems([a.name,b.name]); w.list.setCurrentRow(1)
+                out,rows=run_batch("nc",[b],root/"output")
+                w.job_indices=[1]; w.job_kind="nc"; w.single_preview=True
+                w.complete(out,rows)
+                self.assertEqual(w.result_indices,[1])
+                self.assertIsNotNone(w.cached_result)
+                w.list.setCurrentRow(0)
+                self.assertIsNone(w.cached_result)
+                w.select_result(0,0)
+                self.assertEqual(w.list.currentRow(),1)
+                self.assertIsNotNone(w.cached_result)
+                w.channel.setCurrentIndex(w.channel.findData("B"))
+                self.assertEqual(w.rows[0]["n_nuclei"],0)
+                self.assertEqual(w.cached_original[0,0].tolist(),[5,5,5])
+                Image.fromarray(np.full((850,850,3),7,np.uint8)).save(b)
+                w.preview(1)
+                self.assertIsNone(w.cached_result)
+                self.assertIn("原图已变更",w.status.text())
+            finally:w.close()
+
 if __name__=="__main__":unittest.main()

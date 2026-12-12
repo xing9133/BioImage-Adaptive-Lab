@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt,QThread,Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox)
-from engine import run_batch
+from engine import run_batch,sha
 from registry import Registry
 from algorithms.seed import CATALOG,rgb8
 from viewer import ImagePane,channel_view,compose_mask,read_mask
@@ -215,7 +215,8 @@ class Window(QMainWindow):
 
     def sync_camera(self,z,x,y):
         for pane in self.views: pane.set_camera(z,x,y)
-        self.zoom_label.setText(f"{z:.1f}×" if z>1 else "适应窗口")
+        actual=self.views[0].zoom
+        self.zoom_label.setText(f"{actual:.1f}×" if actual>1 else "适应窗口")
 
     def fit_views(self):
         if hasattr(self,"views"): self.sync_camera(1,.5,.5)
@@ -236,10 +237,12 @@ class Window(QMainWindow):
             except Exception as e:self.status.setText("图像不能用于当前RGB8分析："+str(e))
         self.cached_result=None
         if self.root and i in self.result_indices:
-            j=self.result_indices.index(i); folder=self.root/self.rows[j]["folder"]
+            j=self.result_indices.index(i); row=self.rows[j]; folder=self.root/row["folder"]
             try:
+                if row.get("status")!="OK":raise ValueError(row.get("error","分析未完成"))
+                if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
-            except Exception:pass
+            except Exception as e:self.status.setText("无法显示分析结果："+str(e))
         self.render_views()
 
     def render_views(self,*args):
@@ -274,6 +277,7 @@ class Window(QMainWindow):
         for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
     def launch(self,single=False):
+        if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
         dest=self.project or QFileDialog.getExistingDirectory(self,"选择候选预览结果保存目录")
         if not dest:return
@@ -285,7 +289,8 @@ class Window(QMainWindow):
         self.busy(True); self.bar.setValue(0); self.status.setText("正在执行统一算法…")
         self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry)
         self.worker.progress.connect(lambda i,n,r:(self.bar.setValue(int(i/n*100)),self.status.setText(f"{i}/{n}  {r['status']}")))
-        self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail); self.worker.start()
+        self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail)
+        self.worker.finished.connect(lambda:self.busy(False)); self.worker.start()
     def complete(self,root,rows):
         self.root=root; self.rows=rows; self.result_indices=self.job_indices.copy(); self.result_kind=self.job_kind
         purpose="single_preview" if self.single_preview else "batch"
@@ -297,9 +302,9 @@ class Window(QMainWindow):
             for j,k in enumerate(keys):
                 v=row.get(k); self.table.setItem(i,j,QTableWidgetItem(f"{v:.4f}" if isinstance(v,float) else str(v) if v is not None else "—"))
         self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功 · {root}")
-        self.busy(False); self.preview(self.list.currentRow())
+        self.cached_index=-1; self.preview(self.list.currentRow())
     def fail(self,msg):
-        self.busy(False); self.status.setText(msg); QMessageBox.warning(self,"运行失败",msg)
+        self.status.setText(msg); QMessageBox.warning(self,"运行失败",msg)
     def closeEvent(self,e):
         if self.worker and self.worker.isRunning():
             QMessageBox.information(self,"正在分析","请等待当前本地任务完成后关闭。");e.ignore()
