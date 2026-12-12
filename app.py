@@ -334,8 +334,26 @@ class Window(QMainWindow):
         self.combo.setEnabled(False);self.info()
         self.project_status.setText("自定义已锁定 · "+self.project.name+" · "+record["freeze_id"][:12])
         self.start.setText("批量分析 · 隔离冻结版本")
+    def reanalyse_external(self):
+        try:
+            from external_history import history,fork_previous
+            old=self.external_frozen
+            records=[r for r in history(self.registry,old["manifest"]["algorithm_id"]) if r["freeze_id"]!=old["freeze_id"]]
+            if not records:
+                QMessageBox.information(self,"没有其他冻结版本","先完成新候选的独立审核与冻结。");return
+            labels=[r["manifest"]["version"]+" · "+r["created"]+" · "+r["freeze_id"] for r in records]
+            label,ok=QInputDialog.getItem(self,"历史版本重新分析","选定同一算法的另一个冻结版本",labels,0,False)
+            if not ok:return
+            target=records[labels.index(label)]
+            if QMessageBox.question(self,"独立重分析",target["manifest"]["scope"]+"\n参数："+json.dumps(target["params"],ensure_ascii=False)+"\n原项目和结果不变，新目录须为空；需要对应本地镜像。")!=QMessageBox.Yes:return
+            folder=QFileDialog.getExistingDirectory(self,"选择独立空目录")
+            if not folder:return
+            path=fork_previous(self.registry,self.project,folder,target["freeze_id"])
+            self.enter_external_project(path,True)
+        except Exception as e:QMessageBox.warning(self,"历史版本",str(e))
     def choose_external(self):
         if self.project:
+            if self.external_frozen:self.reanalyse_external();return
             QMessageBox.information(self,"项目已锁定","请先退出当前项目，再选择自定义冻结算法。");return
         try:
             from external_freeze import list_frozen,lock_external
@@ -455,13 +473,13 @@ class Window(QMainWindow):
             for i in range(self.combo.count()):self.combo.view().setRowHidden(i,False)
             self.scope.setText(m['scope']+'\n冻结版本 '+m['version']+' · Docker隔离 · 必须人工复核')
             self.scope.setToolTip(json.dumps(r['params'],ensure_ascii=False))
-            self.category.setEnabled(False);self.unlock.setEnabled(True);self.external_button.setEnabled(False)
+            self.category.setEnabled(False);self.unlock.setEnabled(True);self.external_button.setText("历史版本 / 独立重分析");self.external_button.setEnabled(True)
             self.param_button.setVisible(False);self.scale_button.setVisible(False);self.match_button.setEnabled(False)
             self.channel.setEnabled(True);self.one.setEnabled(True);self.start.setEnabled(True)
             if self.result_kind and self.result_kind!=kind:self.clear_results()
             return
         self.sync_category(kind)
-        self.external_button.setEnabled(not self.project)
+        self.external_button.setText("使用已冻结自定义算法");self.external_button.setEnabled(not self.project)
         self.category.setEnabled(not self.project)
         self.unlock.setEnabled(bool(self.project))
         if kind in SPECS:
@@ -710,7 +728,7 @@ class Window(QMainWindow):
         for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
         self.unlock.setEnabled(not yes and bool(self.project))
-        self.external_button.setEnabled(not yes and not self.project)
+        self.external_button.setEnabled(not yes and (not self.project or bool(self.external_frozen)))
         if self.project:
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
         self.validation_button.setEnabled(not yes and bool(self.root) and (self.result_kind in SPECS or (self.result_kind==EXTERNAL_KIND and bool(self.external_frozen and self.external_frozen["manifest"].get("layers")) and len(self.rows)==len(self.job_indices))) and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))

@@ -7,3 +7,5 @@
 ## V2 多标签结果协议
 manifest schema=2，保留旧字段并新增layers字典（1–4个具名层，名称小写ASCII字母开头，最多32字符；每层恰含type: binary或instances及description）。analyze仍接受RGB8，返回summary、objects、mask及layers字典，独立二值层uint8 0/255、实例层int32非负（0背景，ID≤100000，最多10000个ID），均与原图同尺寸。总标签原始字节≤24MiB、输出≤40MiB；实例关系及跨层对象匹配由算法定义，协议不保证生物学正确。V2专用镜像 bioimage-external-runner:2，构建命令 docker build -t bioimage-external-runner:2 sandbox_v2。旧V1镜像不重建、不替换。各层以无pickle的NPY及SHA256保存，冻结验证、导出与复核均核验。尚无通用重算功能。
 分层预览：隔离试运行查看结果或主工作台分层预览按钮，选择主轮廓、具名层、原图边界/独立标签/纯前景。标签颜色仅标识实例，不表示荧光强度。读取校验文件哈希、形状、类型与ID范围；不修改定量。ChatGPT协作提示支持V1/V2选择。
+## 历史冻结版本重分析
+锁定自定义项目后，主工作台“历史版本 / 独立重分析”选择同algorithm_id的其他冻结记录，必须新建独立空目录；保留旧锁和结果，记录源与目标冻结ID及原锁哈希。运行直接检查本地冻结镜像完整ID，即使候选tag更新也不替换；镜像丢失则拒绝执行，不下载、不退回宿主。不自动恢复旧本地专项Python环境。

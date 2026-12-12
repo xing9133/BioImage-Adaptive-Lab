@@ -22,7 +22,7 @@ class ExternalWorkspaceTests(unittest.TestCase):
                     w.enter_external_project(project)
                 self.assertEqual(w.combo.currentData(),EXTERNAL_KIND)
                 self.assertFalse(w.combo.isEnabled());self.assertFalse(w.category.isEnabled())
-                self.assertFalse(w.external_button.isEnabled())
+                self.assertTrue(w.external_button.isEnabled());self.assertIn("历史版本",w.external_button.text())
                 self.assertIn("Docker",w.scope.text())
                 with patch("external_freeze.run_frozen_external",return_value=(root,[dict(field=1,status="OK")])) as run:
                     worker=Worker(EXTERNAL_KIND,[root/"field.png"],project,project,r)

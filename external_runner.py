@@ -16,8 +16,9 @@ def cli(args,timeout=15):
     env={k:v for k,v in os.environ.items() if k not in ("DOCKER_HOST","DOCKER_CONTEXT","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH")}
     return subprocess.run([exe,*args],env=env,capture_output=True,check=True,timeout=timeout).stdout
 
-def backend(version=1):
+def backend(version=1,required_image=None):
     if version not in (1,2):raise ValueError("未知运行协议")
+    if required_image is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}",required_image):raise ValueError("冻结镜像ID无效")
     context=cli(["context","show"]).decode().strip()
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+",context):raise RuntimeError("无效Docker context")
     detail=json.loads(cli(["context","inspect",context]))[0]
@@ -25,9 +26,12 @@ def backend(version=1):
     if not host.startswith(("unix://","npipe://")):raise RuntimeError("拒绝远程Docker端点")
     prefix=["--context",context]
     if cli(prefix+["info","--format","{{.OSType}}"]).strip()!=b"linux":raise RuntimeError("需要Linux容器模式")
-    obj=json.loads(cli(prefix+["image","inspect",IMAGE if version==1 else "bioimage-external-runner:2"]))[0]
+    target=required_image or (IMAGE if version==1 else "bioimage-external-runner:2")
+    try:obj=json.loads(cli(prefix+["image","inspect",target]))[0]
+    except subprocess.CalledProcessError as e:raise RuntimeError("本地冻结镜像缺失，禁止下载或自动替换" if required_image else "本地候选运行镜像缺失") from e
     image=obj["Id"]
     if not re.fullmatch(r"sha256:[0-9a-f]{64}",image):raise RuntimeError("无效镜像ID")
+    if required_image is not None and image!=required_image:raise ValueError("冻结镜像身份不符")
     if obj["Config"].get("Volumes"):raise RuntimeError("镜像声明了卷，拒绝执行")
     return prefix,image
 
@@ -87,7 +91,7 @@ def run_external(registry,pid,paths,dest,params,note,progress=lambda *args:None,
     # Static warnings cannot be treated as a safety proof. Reject flagged code for this first backend.
     if report["flags"]:raise ValueError("源码存在静态风险提示；本版不允许运行")
     version=report["manifest"]["schema"]
-    prefix,image=backend() if version==1 else backend(2)
+    prefix,image=backend(version,required_image) if required_image is not None else backend() if version==1 else backend(2)
     if required_image is not None and image!=required_image:raise ValueError("当前镜像与冻结镜像不同；拒绝自动替换")
     paths=[Path(p) for p in paths]
     if not paths:raise ValueError("未选择图片")
