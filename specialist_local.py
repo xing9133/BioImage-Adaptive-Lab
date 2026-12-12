@@ -15,6 +15,7 @@ from specialists import (ihc_nuclear,ihc_dab_area,bodipy_droplets,fluorescence_m
     tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)
 
 INSTANCE_KINDS={'bodipy_droplets','ihc_nuclear'}
+CHANNEL_KINDS={'tandem_lc3','tissue_dual'}
 
 MODULES={m.__name__.split(".")[-1]:m for m in (ihc_nuclear,ihc_dab_area,bodipy_droplets,
     fluorescence_mfi,filipin,tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)}
@@ -60,7 +61,10 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freez
             # Reuse strict image and parameter contract, but do not execute supplied code.
             request(a,"",params)
             a.setflags(write=False)
-            result=mod.analyze_instances(a,dict(params)) if kind in INSTANCE_KINDS else mod.analyze(a,dict(params))
+            result=mod.analyze_instances(a,dict(params)) if kind in INSTANCE_KINDS else mod.analyze_channels(a,dict(params)) if kind in CHANNEL_KINDS else mod.analyze(a,dict(params))
+            channels=result.get('channels')
+            if kind in CHANNEL_KINDS and (channels is None or channels.shape!=(2,*a.shape[:2]) or channels.dtype!=np.int32 or np.any(channels<0)):
+                raise ValueError('双通道标签无效')
             instances=result.get('instances')
             if kind in INSTANCE_KINDS:
                 if instances is None or instances.shape!=a.shape[:2] or instances.dtype!=np.int32 or np.any(instances<0):raise ValueError('实例标签无效')
@@ -84,7 +88,10 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freez
             if instances is not None:
                 np.save(folder/"instances.npy",instances,allow_pickle=False)
                 row["instances_sha256"]=sha(folder/"instances.npy")
-        except Exception as e:row["error"]=str(e)[:2000]
+            if channels is not None:
+                np.save(folder/"channels.npy",channels,allow_pickle=False)
+                row["channels_sha256"]=sha(folder/"channels.npy")
+        except Exception as e:row["status"]="ERROR";row["error"]=str(e)[:2000]
         rows.append(row);write_csv(root/"summary.csv",rows);progress(i,len(paths),row)
     meta.update(status="COMPLETE" if all(x["status"]=="OK" for x in rows) else "PARTIAL",
                 summary_sha256=sha(root/"summary.csv"))
@@ -106,6 +113,7 @@ def verify_local(root):
             for f,key in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
                 if sha(root/row["folder"]/f)!=row[key]:raise ValueError("结果文件已修改")
             if row.get("instances_sha256") and sha(root/row["folder"]/"instances.npy")!=row["instances_sha256"]:raise ValueError("实例标签已修改")
+            if row.get("channels_sha256") and sha(root/row["folder"]/"channels.npy")!=row["channels_sha256"]:raise ValueError("双通道标签已修改")
     return m,rows
 
 def export_local_summary(root,paths,destination):
@@ -131,6 +139,7 @@ def export_local_review(source,root,folder,destination,question=""):
            "source/specialist_local.py":(root/"source_snapshot"/"specialist_local.py").read_bytes()}
     for f in ("mask.png","overlay.png","objects.csv"):files["automatic/"+f]=(root/folder/f).read_bytes()
     if selected[0].get("instances_sha256"):files["automatic/instances.npy"]=(root/folder/"instances.npy").read_bytes()
+    if selected[0].get("channels_sha256"):files["automatic/channels.npy"]=(root/folder/"channels.npy").read_bytes()
     files["REVIEW_REQUEST.txt"]=("请依据原图、Mask、源码、参数及逐对象数据复核分割与测量，不按组间趋势调参。"
         "若需要修改源码，按外部算法包规范返回候选源码，必须隔离验证；本地不会自动覆盖内置算法。"
         "本包单视野、未经准确性认证，原图可能含显微镜元数据。\n"+question).encode()

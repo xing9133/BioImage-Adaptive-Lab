@@ -31,6 +31,8 @@ def export_selected(run,sources,selection,destination):
                 row["automatic_"+k]=row[k];row[k]=a["output_sha256"][f]
             if "instances.npy" in a["output_sha256"]:
                 row["automatic_instances_sha256"]=row["instances_sha256"];row["instances_sha256"]=a["output_sha256"]["instances.npy"]
+            if "channels.npy" in a["output_sha256"]:
+                row["automatic_channels_sha256"]=row["channels_sha256"];row["channels_sha256"]=a["output_sha256"]["channels.npy"]
             row.update(result_source="MANUAL_CORRECTION",manual_revision=rev,manual_audit_sha256=sha(path/"audit.json"))
     with Path(destination).open("xb") as f:f.write(csv_bytes(rows))
     return Path(destination)

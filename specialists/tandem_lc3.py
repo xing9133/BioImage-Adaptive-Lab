@@ -3,6 +3,12 @@ import numpy as np
 from skimage import measure
 
 def analyze(image,params):
+    return _analyze(image,params,False)
+
+def analyze_channels(image,params):
+    return _analyze(image,params,True)
+
+def _analyze(image,params,channels):
     allowed={"red_channel","green_channel","red_threshold","green_threshold","min_area","max_area","overlap_fraction"}
     if set(params)!=allowed:raise ValueError("Require all calibrated parameters")
     r,g=params["red_channel"],params["green_channel"]
@@ -30,8 +36,10 @@ def analyze(image,params):
     mask=np.isin(rl,accepted);n=len(rows)
     # Green-only candidates are QC, not counted as red-only or dual puncta.
     unmatched=sum(not np.any(mask[gl==label]) for label in good_green)
-    return dict(summary=dict(red_puncta=n,dual_positive_puncta=yellow,red_only_classified=n-yellow,
+    result=dict(summary=dict(red_puncta=n,dual_positive_puncta=yellow,red_only_classified=n-yellow,
         dual_positive_percent=100*yellow/n if n else None,red_only_percent=100*(n-yellow)/n if n else None,
         green_unmatched_puncta=unmatched,red_puncta_area_px2=int(mask.sum()),
         red_saturation_percent=float((red==255).mean()*100),green_saturation_percent=float((green==255).mean()*100)),
         objects=rows,mask=mask.astype(np.uint8)*255)
+    if channels:result['channels']=np.stack((np.where(mask,rl,0),np.where(gm,gl,0))).astype(np.int32)
+    return result
