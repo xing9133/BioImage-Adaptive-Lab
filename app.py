@@ -22,6 +22,8 @@ from specialist_parameters import StarterParameters
 from specialist_local import run_local,export_local_summary,export_local_review
 from specialist_measure import SUPPORTED as SPECIALIST_CORRECTIONS
 from specialist_correction_dialog import SpecialistCorrectionDialog
+from specialist_instance_dialog import InstanceCorrectionDialog
+from specialist_instance_measure import KINDS as INSTANCE_CORRECTIONS
 from specialist_selection import export_review_selected
 from specialist_freeze import freeze_local,get_local,list_local,lock_local,local_lock,run_locked_local
 from physical_scale import validate_scale
@@ -411,13 +413,15 @@ class Window(QMainWindow):
         i=self.list.currentRow()
         if not self.root or i not in self.result_indices or self.cached_result is None:return False
         if self.result_kind in ("migration","invasion") or self.result_kind in SPECIALIST_CORRECTIONS:return True
-        return self.result_kind=="nc" and (self.root/self.rows[self.result_indices.index(i)]["folder"]/"instances.npz").is_file()
+        row=self.rows[self.result_indices.index(i)]
+        if self.result_kind in INSTANCE_CORRECTIONS:return bool(row.get("instances_sha256")) and (self.root/row["folder"]/"instances.npy").is_file()
+        return self.result_kind=="nc" and (self.root/row["folder"]/"instances.npz").is_file()
 
     def open_correction(self):
         i=self.list.currentRow()
         if not self.can_correct():return
         try:
-            cls=SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
+            cls=InstanceCorrectionDialog if self.result_kind in INSTANCE_CORRECTIONS else SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
             d=cls(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
             if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
