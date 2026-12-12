@@ -208,6 +208,7 @@ class Registry:
         return lock
 
     def project_lock(self, project):
+        if (Path(project)/"external-lock.json").exists():raise ValueError("项目锁冲突")
         lock = json.loads((Path(project) / "algorithm-lock.json").read_text(encoding="utf-8"))
         if lock.get("schema") != 1 or lock.get("kind") not in KINDS:
             raise ValueError("项目锁定记录无效")

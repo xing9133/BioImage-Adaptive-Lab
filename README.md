@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 4 / v0.4.4-dev
+科研图像自适应定量工作站 · Stage 4 / v0.4.5-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -58,4 +58,6 @@ Research use only; not clinically validated.
 ## 外部专项算法源码审核
 支持全新实验类型的独立源码ZIP规范及本地隔离审核工作台，详见 [扩展包规范](docs/external-algorithm-package.md)。不执行外部源码，不自动安装依赖，审核不授予执行许可。
 
-实验性外部算法Docker试运行：[隔离协议](docs/external-trial.md)。普通算法不依赖Docker，外部算法不能直接冻结。
+实验性外部算法Docker试运行：[隔离协议](docs/external-trial.md)。普通算法不依赖Docker，外部算法须完整试运行、人工审核后独立冻结，复用时仍走容器。
+
+[Stage 4历史真实图像回归记录](docs/stage4-regression.md)。外部算法项目锁定及复用桌面入口已接入，需实际Docker Desktop验收。

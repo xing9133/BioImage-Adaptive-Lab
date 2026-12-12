@@ -5,15 +5,16 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
 from PySide6.QtCore import Qt,QThread,Signal
 from pathlib import Path
 from external_runner import run_external
+from external_freeze import freeze_external,list_frozen,lock_external,run_frozen_external
 from external_protocol import parse_json
 from extension_review import import_external,list_external,get_external,export_audit
 
 class ExternalWorker(QThread):
     done=Signal(object);failed=Signal(str);progress=Signal(int,int)
-    def __init__(self,registry,pid,paths,dest,params,note,parent=None):
-        super().__init__(parent);self.args=(registry,pid,paths,dest,params,note)
+    def __init__(self,fn,args,parent=None):
+        super().__init__(parent);self.fn=fn;self.args=args
     def run(self):
-        try:self.done.emit(run_external(*self.args,progress=lambda i,n,r:self.progress.emit(i,n)))
+        try:self.done.emit(self.fn(*self.args,progress=lambda i,n,r:self.progress.emit(i,n)))
         except Exception as e:self.failed.emit(str(e))
 
 class ExtensionDialog(QDialog):
@@ -29,6 +30,9 @@ class ExtensionDialog(QDialog):
         b=QPushButton("导入专项源码ZIP");b.clicked.connect(self.load);line.addWidget(b);self.load_button=b
         b=QPushButton("导出审核报告");b.clicked.connect(self.audit);line.addWidget(b);self.audit_button=b
         self.trial_button=QPushButton("隔离试运行");self.trial_button.clicked.connect(self.trial);line.addWidget(self.trial_button)
+        actions=QHBoxLayout();layout.addLayout(actions)
+        self.freeze_button=QPushButton("审核后冻结");self.freeze_button.clicked.connect(self.freeze);actions.addWidget(self.freeze_button)
+        self.reuse_button=QPushButton("冻结版本 · 项目复用");self.reuse_button.clicked.connect(self.reuse);actions.addWidget(self.reuse_button);actions.addStretch()
         split=QSplitter(Qt.Horizontal);layout.addWidget(split,1)
         for caption,key in (("源码（只读）","source"),("清单及静态审核提示","report")):
             w=QWidget();l=QVBoxLayout(w);l.addWidget(QLabel(caption));edit=QPlainTextEdit();edit.setReadOnly(True);l.addWidget(edit,1);split.addWidget(w);setattr(self,key,edit)
@@ -79,22 +83,57 @@ class ExtensionDialog(QDialog):
             if not paths:return
             dest=QFileDialog.getExistingDirectory(self,"选择独立试运行结果目录")
             if not dest:return
-            self.worker=ExternalWorker(self.registry,pid,paths,dest,params,note,self)
-            self.worker.progress.connect(lambda i,n:self.status.setText(f"隔离试运行：{i}/{n}"))
-            self.worker.done.connect(self.complete)
-            self.worker.failed.connect(self.failed)
-            self.worker.finished.connect(self.finished)
-            for x in (self.combo,self.load_button,self.audit_button,self.trial_button):x.setEnabled(False)
-            self.status.setText("正在执行隔离试运行…");self.worker.start()
+            self.start_worker(run_external,(self.registry,pid,paths,dest,params,note))
         except Exception as e:QMessageBox.warning(self,"试运行",str(e))
+    def controls(self):
+        return (self.combo,self.load_button,self.audit_button,self.trial_button,self.freeze_button,self.reuse_button)
+    def start_worker(self,fn,args):
+        if self.worker and self.worker.isRunning():return
+        self.worker=ExternalWorker(fn,args,self)
+        self.worker.progress.connect(lambda i,n:self.status.setText(f"隔离分析：{i}/{n}"))
+        self.worker.done.connect(self.complete);self.worker.failed.connect(self.failed)
+        self.worker.finished.connect(self.finished)
+        for x in self.controls():x.setEnabled(False)
+        self.status.setText("正在执行容器分析…");self.worker.start()
+    def freeze(self):
+        pid=self.combo.currentData()
+        if not pid or (self.worker and self.worker.isRunning()):return
+        trial,_=QFileDialog.getOpenFileName(self,"选择完整校准试运行的trial.json","","JSON (*.json)")
+        if not trial:return
+        note,ok=QInputDialog.getMultiLineText(self,"人工审核后冻结","记录人工参考标注、审核范围、适用条件及局限。冻结不等于生物学准确性认证。")
+        if not ok:return
+        try:
+            fid=freeze_external(self.registry,pid,trial,note)
+            self.status.setText("已冻结："+fid[:12]+"；可用于新实验项目，仍需本地Docker。")
+        except Exception as e:QMessageBox.warning(self,"冻结失败",str(e))
+    def reuse(self):
+        pid=self.combo.currentData()
+        if not pid or (self.worker and self.worker.isRunning()):return
+        try:
+            versions=list_frozen(self.registry,pid)
+            if not versions:
+                QMessageBox.information(self,"暂无冻结版本","请先完成校准试运行与人工审核。");return
+            labels=[r["manifest"]["version"]+" · "+r["freeze_id"][:12] for r in versions]
+            label,ok=QInputDialog.getItem(self,"冻结版本","选择原冻结版本；不会自动更新镜像或参数。",labels,0,False)
+            if not ok:return
+            record=versions[labels.index(label)]
+            if QMessageBox.question(self,"确认适用条件",record["manifest"]["scope"]+"\n确认图像类型、采集条件及参数适用？仍通过本地Docker运行。")!=QMessageBox.Yes:return
+            paths,_=QFileDialog.getOpenFileNames(self,"选择同一实验的原始图片","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
+            if not paths:return
+            folder=QFileDialog.getExistingDirectory(self,"选择独立实验目录")
+            if not folder:return
+            lock_external(self.registry,record["freeze_id"],folder)
+            self.start_worker(run_frozen_external,(self.registry,folder,paths))
+        except Exception as e:QMessageBox.warning(self,"项目复用",str(e))
     def complete(self,result):
         root,rows=result
-        self.status.setText(f"结果已另存：{root}；成功 {sum(x['status']=='OK' for x in rows)}/{len(rows)}，未冻结。")
+        meta=json.loads((root/"trial.json").read_text(encoding="utf-8"))
+        self.status.setText(f"结果已另存：{root}；成功 {sum(x['status']=='OK' for x in rows)}/{meta['expected_fields']}；{meta['status']}")
         self.report.setPlainText(json.dumps(rows,ensure_ascii=False,indent=2))
     def failed(self,msg):
         self.status.setText("试运行失败："+msg);QMessageBox.warning(self,"试运行失败",msg)
     def finished(self):
-        for x in (self.combo,self.load_button,self.audit_button,self.trial_button):x.setEnabled(True)
+        for x in self.controls():x.setEnabled(True)
     def reject(self):
         if self.worker and self.worker.isRunning():return
         super().reject()
