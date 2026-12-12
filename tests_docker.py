@@ -184,6 +184,25 @@ def v2_trial():
         assert np.load(rev/"layer-red.npy",allow_pickle=False).sum()==11*255
         assert session.undo() and session.remeasure()[0]["area"]==16
         print("V2 trusted remeasurement and separate audit passed")
+        from external_validation import template,score
+        from validation import seal_reference
+        from registry import canonical
+        refs=root/"refs";refs.mkdir();(refs/"001").mkdir()
+        try:template(reg,project,run,{"001":p},refs/"holdout.json")
+        except ValueError:pass
+        else:raise AssertionError("calibration image accepted as holdout")
+        data=template(reg,project,run,{"001":p},refs/"draft.json","calibration")
+        data.update(reviewer="Synthetic independent analytic reference",protocol="Fixed squares",independent_of_predictions=True,point_tolerance_px=1)
+        (refs/"draft.json").write_bytes(canonical(data))
+        red=np.zeros((16,16),np.uint8);red[2:6,2:6]=255
+        green=np.zeros_like(red);green[8:11,8:11]=255
+        Image.fromarray(red).save(refs/"001/red-mask.png")
+        Image.fromarray(green).save(refs/"001/green_cells-mask.png")
+        (refs/"001/green_cells-points.csv").write_text("x,y\n9,9\n",encoding="utf-8")
+        sealed=seal_reference(refs/"draft.json",refs/"sealed.json")
+        _,report=score(reg,project,run,{"001":p},sealed,root)
+        assert report["means"]["red_mask_dice"]["mean"]==1 and report["means"]["green_cells_points_f1"]["mean"]==1
+        print("V2 independent analytic reference scoring and holdout exclusion passed")
         (run/"001/layer-green_cells.npy").write_bytes(b"bad")
         try:verify_trial(reg,pid,run/"trial.json")
         except ValueError:pass

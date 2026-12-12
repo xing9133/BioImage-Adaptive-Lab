@@ -247,9 +247,12 @@ class Window(QMainWindow):
         from custom_request_dialog import CustomRequestDialog
         CustomRequestDialog(self.registry,self.paths,self).exec()
     def open_validation(self):
-        if not self.root or self.result_kind not in SPECS or self.single_preview:return
+        if not self.root or (self.result_kind not in SPECS and self.result_kind!=EXTERNAL_KIND) or self.single_preview:return
         try:
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            if self.result_kind==EXTERNAL_KIND:
+                from external_validation_dialog import ExternalValidationDialog
+                ExternalValidationDialog(self.registry,self.project,self.root,sources,self).exec();return
             from specialist_validation_dialog import SpecialistValidationDialog
             SpecialistValidationDialog(self.root,sources,self).exec()
         except Exception as e:QMessageBox.warning(self,"独立验证",str(e))
@@ -710,7 +713,7 @@ class Window(QMainWindow):
         self.external_button.setEnabled(not yes and not self.project)
         if self.project:
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
-        self.validation_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
+        self.validation_button.setEnabled(not yes and bool(self.root) and (self.result_kind in SPECS or (self.result_kind==EXTERNAL_KIND and bool(self.external_frozen and self.external_frozen["manifest"].get("layers")) and len(self.rows)==len(self.job_indices))) and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         self.freeze_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.project and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         if hasattr(self,"layers_button"):self.layers_button.setEnabled(not yes and bool(self.root) and self.result_kind==EXTERNAL_KIND and bool(self.external_frozen and self.external_frozen["manifest"].get("layers")))
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
