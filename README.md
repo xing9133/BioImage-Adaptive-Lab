@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.7.2-dev
+科研图像自适应定量工作站 · Stage 5 / v0.7.3-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -100,3 +100,4 @@ Windows可选系统凭据保存/读取/删除，服务URL绑定，不保存明�
 Stage 7.1：主工作台高级工具分组、双行图像工具栏、可拖动结果区及实际Qt离屏布局检查。
 Stage 7.2：IHC固定公开开发集扩展及未评分保留集；CPU局部背景校正与多尺度LoG实验候选，默认算法不变。
 Stage 7.3–7.4：IHC保守种子/弱鞍点合并研发候选，同图开发比较与真实图重复批量资源观察。
+原始8/16-bit荧光独立通道工作台（MFI/面积/区域关联及单通道脂滴候选）与历史实测候选登记：[使用说明](docs/native-fluorescence.md)。旧RGB8执行身份不变；原始入口精修/冻结待接入。

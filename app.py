@@ -107,10 +107,17 @@ class LibraryDialog(QDialog):
         for label,fn in [("登记内置算法",self.capture),("导入 ZIP",self.import_package),("导出 ZIP",self.export_package),
                          ("人工确认并冻结",self.freeze),("设为新项目默认",self.activate)]:
             button=QPushButton(label); button.clicked.connect(fn); line.addWidget(button)
+        history=QPushButton("登记历史实测候选");history.clicked.connect(self.capture_history);layout.addWidget(history)
         external=QPushButton("外部专项源码审核");external.clicked.connect(self.open_external);layout.addWidget(external)
         local=QPushButton("本地专项冻结记录");local.clicked.connect(self.open_local_freezes);layout.addWidget(local)
         close=QPushButton("完成"); close.clicked.connect(self.accept); layout.addWidget(close)
         self.refresh()
+    def capture_history(self):
+        try:
+            from historical_candidates import register_history
+            records,path=register_history(self.registry);self.refresh()
+            QMessageBox.information(self,"历史实测候选",f"已登记 {len(records)} 种历史实测复现候选，未自动冻结或激活。独立人工标注尚缺。\n{path}")
+        except Exception as e:QMessageBox.warning(self,"历史登记",str(e))
     def open_local_freezes(self):
         from local_freeze_dialog import LocalFreezeDialog
         LocalFreezeDialog(self.registry,self).exec()
@@ -202,6 +209,7 @@ class Window(QMainWindow):
         self.add=QPushButton("＋ 添加图片"); self.add.clicked.connect(self.choose); file_actions.addWidget(self.add,1)
         self.clear=QPushButton("清空"); self.clear.clicked.connect(self.reset); file_actions.addWidget(self.clear)
         self.list=QListWidget();self.list.setMinimumHeight(110);self.list.currentRowChanged.connect(self.preview); ll.addWidget(self.list,1)
+        self.native_button=QPushButton("原始8/16-bit荧光 · 通道配对");self.native_button.clicked.connect(self.open_native);ll.addWidget(self.native_button)
         self.file_count=QLabel("尚未导入图片");self.file_count.setObjectName("hint");ll.addWidget(self.file_count)
         label=QLabel("02  选择专项算法");label.setObjectName("section");ll.addWidget(label)
         self.category=QComboBox();self.category.addItem("全部实验类别","all")
@@ -821,8 +829,12 @@ class Window(QMainWindow):
     def launch_one(self):
         self.launch(single=True)
 
+    def open_native(self):
+        if self.worker and self.worker.isRunning():return
+        from native_dialog import NativeDialog
+        NativeDialog(self).exec()
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.ai_service_button,self.ai_vision_button,self.codex_button,self.runtime_button,self.external_compare_button,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.native_button,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.ai_service_button,self.ai_vision_button,self.codex_button,self.runtime_button,self.external_compare_button,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
         self.unlock.setEnabled(not yes and bool(self.project))
         self.external_button.setEnabled(not yes and (not self.project or bool(self.external_frozen)))

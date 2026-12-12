@@ -23,6 +23,7 @@ class AIMaintenanceTests(unittest.TestCase):
                 if not release.wait(5):raise RuntimeError("fixture wait expired")
                 budget.attempts+=1;budget.unknown_usage+=1
                 raise RuntimeError("network timeout fixture-secret")
+            warning=patch("ai_service_dialog.QMessageBox.warning",side_effect=AssertionError("Unexpected AI dialog warning"));warning.start();self.addCleanup(warning.stop)
             try:
                 d.model.setText("fixture");d.key.setText("fixture-secret");d.consent.setChecked(True)
                 d.prompt.setPlainText("changed");self.assertFalse(d.consent.isChecked())
