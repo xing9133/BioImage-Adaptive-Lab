@@ -1,0 +1,7 @@
+-r requirements-essentials.txt
+pyarrow==18.1.0
+tensorflow-cpu==2.15.1
+keras==2.15.0
+stardist==0.9.1
+csbdeep==0.8.1
+h5py==3.10.0

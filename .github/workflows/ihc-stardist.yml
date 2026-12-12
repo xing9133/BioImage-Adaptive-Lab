@@ -1,0 +1,40 @@
+name: Optional CPU StarDist IHC research
+on:
+  push:
+    paths:
+      - research_stardist_cpu.py
+      - benchmark_stardist_cpu.py
+      - requirements-research-stardist.txt
+      - .github/workflows/ihc-stardist.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      CUDA_VISIBLE_DEVICES: "-1"
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      TF_NUM_INTRAOP_THREADS: "2"
+      TF_NUM_INTEROP_THREADS: "2"
+      TF_CPP_MIN_LOG_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-research-stardist.txt
+      - run: python -m pip check
+      - run: python benchmark_ihc_stage7.py stage7-ihc-development
+      - run: python benchmark_stardist_cpu.py stage7-ihc-development stardist-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stardist-cpu-ihc-development
+          path: |
+            stardist-output/stardist-development.json
+            stardist-output/field-scores.csv
+            stage7-ihc-development/split.json
+            stage7-ihc-development/development.json
+          retention-days: 14
