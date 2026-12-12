@@ -33,6 +33,16 @@ class AIServiceDialog(QDialog):
         form.addRow("输出限制参数",self.field)
         self.env=QLineEdit();form.addRow("密钥环境变量",self.env)
         self.key=QLineEdit();self.key.setEchoMode(QLineEdit.Password);self.key.setPlaceholderText("可选：仅本次窗口使用；不保存");form.addRow("临时密钥",self.key)
+        from ai_credentials import available
+        self.credential_row=QHBoxLayout()
+        self.remember_button=QPushButton("保存到Windows凭据");self.remember_button.clicked.connect(self.remember_key);self.credential_row.addWidget(self.remember_button)
+        self.retrieve_button=QPushButton("读取已保存密钥");self.retrieve_button.clicked.connect(self.retrieve_key);self.credential_row.addWidget(self.retrieve_button)
+        self.forget_button=QPushButton("删除已保存密钥");self.forget_button.clicked.connect(self.forget_key);self.credential_row.addWidget(self.forget_button)
+        self.credential_buttons=(self.remember_button,self.retrieve_button,self.forget_button)
+        if available():form.addRow("系统凭据",self.credential_row)
+        else:
+            for b in self.credential_buttons:b.hide()
+        self.url.textChanged.connect(self.key.clear);self.env.textChanged.connect(self.key.clear)
         self.tokens=QSpinBox();self.tokens.setRange(1,65536);form.addRow("单次最大输出token",self.tokens)
         self.requests=QSpinBox();self.requests.setRange(1,1000);form.addRow("本次软件会话最大请求次数",self.requests)
         self.timeout=QSpinBox();self.timeout.setRange(10,600);form.addRow("网络超时（秒）",self.timeout)
@@ -74,8 +84,30 @@ class AIServiceDialog(QDialog):
         return validate_config(dict(schema=1,provider=self.provider.currentData(),base_url=self.url.text().strip(),
             model=self.model.text().strip(),token_field=self.field.currentData(),max_output_tokens=self.tokens.value(),
             max_requests=self.requests.value(),timeout_s=self.timeout.value(),key_env=self.env.text().strip()))
+    def remember_key(self):
+        try:
+            from ai_credentials import remember
+            c=self.config();key=self.key.text()
+            if not key:raise ValueError("请在临时密钥框输入待保存密钥")
+            if QMessageBox.question(self,"保存系统凭据","仅当前Windows用户及本机持久化保存；绑定 "+c["base_url"]+"，不会写入项目。当前用户下其他程序也可能读取，请勿在共享账号保存。继续？")!=QMessageBox.Yes:return
+            remember(c,key);self.update_status("已保存到Windows凭据管理器；请另存非密钥配置。")
+        except Exception as e:QMessageBox.warning(self,"系统凭据",str(e))
+    def retrieve_key(self):
+        try:
+            from ai_credentials import retrieve
+            key=retrieve(self.config())
+            if key is None:raise ValueError("当前服务地址未保存密钥")
+            self.key.setText(key);self.update_status("已读取系统凭据，仅用于当前窗口。")
+        except Exception as e:QMessageBox.warning(self,"系统凭据",str(e))
+    def forget_key(self):
+        try:
+            from ai_credentials import forget
+            c=self.config()
+            if QMessageBox.question(self,"删除系统凭据","删除当前服务地址保存的密钥？不会撤销服务商API Key。")!=QMessageBox.Yes:return
+            removed=forget(c);self.key.clear();self.update_status("已删除系统凭据。" if removed else "未找到已保存凭据。")
+        except Exception as e:QMessageBox.warning(self,"系统凭据",str(e))
     def save(self):
-        try:save_config(self.registry.root,self.config());self.update_status("设置已保存；密钥未保存。")
+        try:save_config(self.registry.root,self.config());self.update_status("非密钥配置已保存；不会写入密钥。")
         except Exception as e:QMessageBox.warning(self,"AI配置",str(e))
     def send(self,test=False):
         if self.worker and self.worker.isRunning():return
@@ -90,7 +122,7 @@ class AIServiceDialog(QDialog):
             self.consent.setChecked(False);self.image_consent.setChecked(False)
             self.worker=AIWorker(self.budget,c,key,text,self,images=images)
             self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
-            for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(False)
+            for b in (self.send_button,self.test_button,self.save_button,*self.credential_buttons):b.setEnabled(False)
             self.complete_text=None;self.package_button.setEnabled(False);self.output.clear();self.update_status("正在请求…");self.worker.start()
         except Exception as e:QMessageBox.warning(self,"AI请求",str(e))
     def update_status(self,prefix=""):
@@ -112,7 +144,7 @@ class AIServiceDialog(QDialog):
     def fail(self,msg):
         self.output.setPlainText(msg);self.update_status("请求失败。")
     def finished(self):
-        for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(True)
+        for b in (self.send_button,self.test_button,self.save_button,*self.credential_buttons):b.setEnabled(True)
     def reject(self):
         if self.worker and self.worker.isRunning():return
         self.key.clear();super().reject()

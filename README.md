@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.6.9-dev
+科研图像自适应定量工作站 · Stage 5 / v0.6.10-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -87,3 +87,4 @@ V2汇总型自定义算法新增可信声明式重算及独立人工修正版。
 Stage 6.5：可选文本AI服务配置（OpenAI、DeepSeek、兼容接口）；密钥不落普通配置文件，显式发送、用户控制token与会话次数，返回文本不执行。
 可选API视觉协作：明确选择并预览RGB8快照、单独同意图像发送、主图与有记录哈希的自动轮廓复核。
 Codex官方CLI协作入口：状态检查、复制需求和手动回传候选；不提取登录令牌，不自动执行代理。
+Windows可选系统凭据保存/读取/删除，服务URL绑定，不保存明文密钥。
