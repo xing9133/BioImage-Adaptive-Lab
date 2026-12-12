@@ -8,6 +8,7 @@ from algorithms.seed import rgb8
 from proposals import template,read_proposal,register_proposal,proposal_record,SCHEMAS
 from comparison import compare
 from viewer import ImagePane
+from validation_dialog import ValidationDialog
 
 class TrialWorker(QThread):
     progress=Signal(int,int);done=Signal(object);failed=Signal(str)
@@ -43,11 +44,18 @@ class AdaptiveDialog(QDialog):
         self.table.cellClicked.connect(self.select);layout.addWidget(self.table,2)
         self.bar=QProgressBar();layout.addWidget(self.bar)
         self.report=QLabel("对比报告将在本地保存；候选版本不会自动启用。");self.report.setWordWrap(True);layout.addWidget(self.report)
-        close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
+        bottom=QHBoxLayout();layout.addLayout(bottom)
+        self.validation=QPushButton("人工标注验证");self.validation.setEnabled(False);self.validation.clicked.connect(self.open_validation);bottom.addWidget(self.validation)
+        bottom.addStretch()
+        close=QPushButton("关闭");close.clicked.connect(self.reject);bottom.addWidget(close)
+    def open_validation(self):
+        if not self.result or (self.worker and self.worker.isRunning()):return
+        try:ValidationDialog(self.registry,self.pid,self.result[0]/"comparison.json",self).exec()
+        except Exception as e:QMessageBox.warning(self,"验证",str(e))
     def sync(self,z,x,y):
         for p in self.views:p.set_camera(z,x,y)
     def clear_comparison(self):
-        self.result=None;self.table.setRowCount(0);self.table.setColumnCount(0)
+        self.result=None;self.validation.setEnabled(False);self.table.setRowCount(0);self.table.setColumnCount(0)
         for p in self.views:p.set_image(None,"尚未比较")
         self.report.setText("对比报告将在本地保存；候选版本不会自动启用。")
     def export_template(self):
@@ -86,6 +94,7 @@ class AdaptiveDialog(QDialog):
     def finished(self):
         for b in self.buttons:b.setEnabled(True)
         self.kind.setEnabled(True);self.buttons[-1].setEnabled(bool(self.pid and self.paths))
+        self.validation.setEnabled(bool(self.result and all(r["baseline_status"]==r["candidate_status"]=="OK" for r in self.result[1])))
     def complete(self,result):
         self.result=result;root,rows,_,_=result
         keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","baseline_folder","candidate_folder")))
