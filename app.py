@@ -20,6 +20,7 @@ from extension_dialog import ExtensionDialog
 from specialist_packages import SPECS
 from specialist_parameters import StarterParameters
 from specialist_local import run_local,export_local_summary,export_local_review
+from specialist_validation_dialog import SpecialistValidationDialog
 from specialist_measure import SUPPORTED as SPECIALIST_CORRECTIONS
 from specialist_correction_dialog import SpecialistCorrectionDialog
 from specialist_instance_dialog import InstanceCorrectionDialog
@@ -203,10 +204,17 @@ class Window(QMainWindow):
         self.review.clicked.connect(self.open_review);result_header.addWidget(self.review)
         self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
         self.export_results.clicked.connect(self.open_results);result_header.addWidget(self.export_results)
+        self.validation_button=QPushButton("独立验证");self.validation_button.setEnabled(False);self.validation_button.clicked.connect(self.open_validation);result_header.addWidget(self.validation_button)
         self.freeze_button=QPushButton("审核冻结");self.freeze_button.setEnabled(False);self.freeze_button.clicked.connect(self.freeze_specialist);result_header.addWidget(self.freeze_button)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
+    def open_validation(self):
+        if not self.root or self.result_kind not in SPECS or self.single_preview:return
+        try:
+            sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            SpecialistValidationDialog(self.root,sources,self).exec()
+        except Exception as e:QMessageBox.warning(self,"独立验证",str(e))
     def open_adaptive(self):
         AdaptiveDialog(self.registry,self).exec()
     def open_library(self):
@@ -437,6 +445,7 @@ class Window(QMainWindow):
         if hasattr(self,"review"):self.review.setEnabled(False)
         if hasattr(self,"export_results"):self.export_results.setEnabled(False)
         if hasattr(self,"freeze_button"):self.freeze_button.setEnabled(False)
+        if hasattr(self,"validation_button"):self.validation_button.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
         if hasattr(self,"views"): self.render_views()
@@ -510,6 +519,7 @@ class Window(QMainWindow):
         if self.project:self.combo.setEnabled(False)
         if self.project:
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
+        self.validation_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         self.freeze_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.project and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
