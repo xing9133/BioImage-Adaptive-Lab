@@ -23,7 +23,7 @@ class ExternalWorker(QThread):
 
 class ExtensionDialog(QDialog):
     def __init__(self,registry,parent=None):
-        super().__init__(parent);self.registry=registry;self.worker=None;self.last_result=None;self.trial_paths=[]
+        super().__init__(parent);self.registry=registry;self.worker=None;self.last_result=None;self.trial_paths=[];self.parameter_forms={}
         self.setWindowTitle("外部算法 · 源码隔离审核");self.resize(1000,700)
         layout=QVBoxLayout(self);layout.setContentsMargins(18,18,18,18)
         title=QLabel("外部专项算法包");title.setObjectName("heading");layout.addWidget(title)
@@ -35,6 +35,7 @@ class ExtensionDialog(QDialog):
         b=QPushButton("导出审核报告");b.clicked.connect(self.audit);line.addWidget(b);self.audit_button=b
         self.trial_button=QPushButton("隔离试运行");self.trial_button.clicked.connect(self.trial);line.addWidget(self.trial_button)
         actions=QHBoxLayout();layout.addLayout(actions)
+        self.parameter_button=QPushButton("导入参数表JSON");self.parameter_button.clicked.connect(self.load_parameters);actions.addWidget(self.parameter_button)
         self.starter_button=QPushButton("生成专项候选包");self.starter_button.clicked.connect(self.starter);actions.addWidget(self.starter_button)
         self.freeze_button=QPushButton("审核后冻结");self.freeze_button.clicked.connect(self.freeze);actions.addWidget(self.freeze_button)
         self.reuse_button=QPushButton("冻结版本 · 项目复用");self.reuse_button.clicked.connect(self.reuse);actions.addWidget(self.reuse_button)
@@ -63,6 +64,17 @@ class ExtensionDialog(QDialog):
             try:
                 report=import_external(self.registry,p);self.refresh();self.combo.setCurrentIndex(self.combo.findData(report["id"]))
             except Exception as e:QMessageBox.warning(self,"导入失败",str(e))
+    def load_parameters(self):
+        pid=self.combo.currentData()
+        if not pid:return
+        path,_=QFileDialog.getOpenFileName(self,"选择源码对应的独立参数表","","JSON (*.json)")
+        if not path:return
+        try:
+            from external_parameter_schema import load_schema
+            report,_=get_external(self.registry,pid)
+            self.parameter_forms[pid]=load_schema(path,report["manifest"])
+            self.status.setText("当前会话已登记源码绑定参数表；试运行时生成数值表单。冻结后实际数值永久保留。")
+        except Exception as e:QMessageBox.warning(self,"参数表",str(e))
     def audit(self):
         pid=self.combo.currentData()
         if not pid:return
@@ -100,6 +112,11 @@ class ExtensionDialog(QDialog):
                 d=StarterParameters(kind,self)
                 if not d.exec():return
                 params=d.result_params
+            elif pid in self.parameter_forms:
+                from external_parameter_dialog import ExternalParameters
+                d=ExternalParameters(self.parameter_forms[pid],self)
+                if not d.exec():return
+                params=d.result_params
             else:
                 raw,ok=QInputDialog.getMultiLineText(self,"算法参数","输入校准后的有限数值JSON字典；无参数填{}", "{}")
                 if not ok:return
@@ -112,7 +129,7 @@ class ExtensionDialog(QDialog):
             self.start_worker(run_external,(self.registry,pid,paths,dest,params,note))
         except Exception as e:QMessageBox.warning(self,"试运行",str(e))
     def controls(self):
-        return (self.combo,self.load_button,self.audit_button,self.trial_button,self.freeze_button,self.reuse_button,self.starter_button)
+        return (self.combo,self.load_button,self.audit_button,self.trial_button,self.freeze_button,self.reuse_button,self.starter_button,self.parameter_button)
     def start_worker(self,fn,args):
         if self.worker and self.worker.isRunning():return
         self.last_result=None;self.preview_button.setEnabled(False)

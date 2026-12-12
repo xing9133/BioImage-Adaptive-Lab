@@ -51,15 +51,18 @@ def export_review(registry,project,run,sources,folder,destination,question):
     source=Path(sources[folder]);a=rgb8(source)
     if sha(source)!=row["input_sha256"]:raise ValueError("原图读取期间变化")
     buf=io.BytesIO();Image.fromarray(a).save(buf,format="PNG")
-    report,code=get_external(registry,record["package_id"])
+    report,_=get_external(registry,record["package_id"])
+    with zipfile.ZipFile(registry.root/"external-quarantine"/(record["package_id"]+".zip")) as z:code=z.read("algorithm.py")
+    if hashlib.sha256(code).hexdigest()!=report["manifest"]["source_sha256"]:raise ValueError("源码字节已变化")
     # Explicit local export only; preserve RGB pixel values, no original filename/metadata.
     fields={k:v for k,v in row.items() if k!="image"}
     identity={k:record[k] for k in ("freeze_id","package_id","runner_image_id","params","manifest")}
-    files={"field.png":buf.getvalue(),"algorithm.py":code.encode("utf-8"),
+    files={"field.png":buf.getvalue(),"algorithm.py":code,
            "identity.json":canonical(identity),"result.json":canonical(fields),
            "REQUEST.txt":("请核查原图与预测Mask、轮廓、对象表及源码。不要依据预期组间差异修改算法。需要改进时生成新的候选ZIP，不覆盖冻结版本。\n"+question).encode("utf-8")}
     for name in ("mask.png","overlay.png","objects.csv"):
         files[name]=(Path(run)/folder/name).read_bytes()
+        if hashlib.sha256(files[name]).hexdigest()!=row[name.split(".")[0]+"_sha256"]:raise ValueError("复核文件读取期间变化")
     files["files-sha256.json"]=canonical({k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
     with Path(destination).open("xb") as f:
         with zipfile.ZipFile(f,"w",zipfile.ZIP_DEFLATED) as z:
