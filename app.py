@@ -262,12 +262,29 @@ class Window(QMainWindow):
     def info(self):
         kind=self.combo.currentData()
         if kind in SPECS:
-            self.scope.setText(SPECS[kind]["scope"]+"\n"+("本次会话参数已校准" if kind in self.specialist_params else "首次使用须校准参数"))
+            scope_cn={
+                "ihc_nuclear":"H-DAB核阳性分类；固定阳性阈值。",
+                "ihc_dab_area":"H-DAB阳性面积及光密度代理；组织区域需复核。",
+                "bodipy_droplets":"指定通道脂滴；面积占比以视野为分母。",
+                "fluorescence_mfi":"指定通道全视野及阳性区域MFI。",
+                "filipin":"指定通道胆固醇相关信号；不可与同通道DAPI分离。",
+                "tissue_dual":"双标区域关联；不等于细胞双阳性率。",
+                "tandem_lc3":"红斑锚定双标分类；不直接证明自噬通量。",
+                "mitochondria_network":"二维骨架及连通区域；非真实线粒体计数。",
+                "microglia_morphology":"完整单细胞裁图；骨架包含胞体。",
+                "tissue_cell_dual":"DAPI核种子候选ROI；独立细胞标注待验证。"}
+            self.scope.setText(scope_cn[kind]+"\n"+("本次会话参数已设置 · 未冻结" if kind in self.specialist_params else "首次使用须校准参数"))
+            self.scope.setToolTip(SPECS[kind]["scope"])
+            self.match_button.setEnabled(False)
+            self.project_button.setEnabled(False)
             self.param_button.setVisible(True)
             self.channel.setEnabled(True)
             if self.result_kind and self.result_kind!=kind:self.clear_results()
             return
         self.param_button.setVisible(False)
+        self.scope.setToolTip("")
+        self.match_button.setEnabled(not self.project)
+        self.project_button.setEnabled(True)
         x=CATALOG[kind]
         if self.project:
             try: x=json.loads(self.registry.get(self.registry.project_lock(self.project)["package_id"])["manifest"])
@@ -409,6 +426,8 @@ class Window(QMainWindow):
     def busy(self,yes):
         for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
+        if self.combo.currentData() in SPECS:
+            self.match_button.setEnabled(False);self.project_button.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
         if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root))
@@ -435,7 +454,7 @@ class Window(QMainWindow):
         purpose="single_preview" if self.single_preview else "batch"
         try:(root/"run-purpose.json").write_text(json.dumps({"purpose":purpose}),encoding="utf-8")
         except OSError as e:self.status.setText(str(e))
-        keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","folder")))
+        keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","folder") and not k.endswith("_sha256")))
         self.table.setColumnCount(len(keys)); self.table.setHorizontalHeaderLabels(keys); self.table.setRowCount(len(rows))
         for i,row in enumerate(rows):
             for j,k in enumerate(keys):

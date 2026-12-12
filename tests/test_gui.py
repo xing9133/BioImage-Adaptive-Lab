@@ -72,4 +72,38 @@ class DesktopSmoke(unittest.TestCase):
                 self.assertIn("原图已变更",w.status.text())
             finally:w.close()
 
+
+    def test_specialist_main_window_preview_and_batch(self):
+        import numpy as np
+        from PIL import Image
+        from specialist_local import run_local
+        from specialist_packages import SPECS
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);r=Registry(root/"registry")
+            with patch("app.Registry",return_value=r):w=Window()
+            try:
+                a=root/"a.png";b=root/"b.png"
+                x=np.zeros((16,16,3),np.uint8);x[1:3,1:3,1]=100
+                Image.fromarray(x).save(a)
+                x[4:6,4:6,1]=100;Image.fromarray(x).save(b)
+                self.assertGreaterEqual(w.combo.count(),len(SPECS)+4)
+                w.combo.setCurrentIndex(w.combo.findData("fluorescence_mfi"))
+                self.assertFalse(w.project_button.isEnabled())
+                w.specialist_params["fluorescence_mfi"]=dict(channel=1,threshold=50,background=0)
+                w.paths=[a,b];w.list.addItems([a.name,b.name]);w.list.setCurrentRow(1)
+                out,rows=run_local("fluorescence_mfi",[b],root/"preview",w.specialist_params["fluorescence_mfi"])
+                w.job_indices=[1];w.job_kind="fluorescence_mfi";w.single_preview=True;w.complete(out,rows);w.busy(False)
+                self.assertEqual(w.rows[0]["positive_area_px2"],8)
+                self.assertIsNotNone(w.cached_result)
+                self.assertFalse(w.correct.isEnabled())
+                self.assertTrue(w.review.isEnabled())
+                self.assertTrue(w.export_results.isEnabled())
+                w.list.setCurrentRow(0);self.assertIsNone(w.cached_result)
+                out,rows=run_local("fluorescence_mfi",[a,b],root/"batch",w.specialist_params["fluorescence_mfi"])
+                w.job_indices=[0,1];w.single_preview=False;w.complete(out,rows)
+                self.assertEqual([r["positive_area_px2"] for r in w.rows],[4,8])
+                w.combo.setCurrentIndex(w.combo.findData("nc"))
+                self.assertIsNone(w.root);self.assertTrue(w.project_button.isEnabled())
+            finally:w.close()
+
 if __name__=="__main__":unittest.main()

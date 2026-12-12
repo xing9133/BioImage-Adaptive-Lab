@@ -16,6 +16,10 @@ from specialists import (ihc_nuclear,ihc_dab_area,bodipy_droplets,fluorescence_m
 MODULES={m.__name__.split(".")[-1]:m for m in (ihc_nuclear,ihc_dab_area,bodipy_droplets,
     fluorescence_mfi,filipin,tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)}
 
+def json_scalar(value):
+    if isinstance(value,np.generic):return value.item()
+    raise TypeError("仅允许数值型结果")
+
 def run_local(kind,paths,dest,params,progress=lambda *args:None):
     if kind not in MODULES:raise ValueError("仅允许已安装的固定专项算法")
     mod=MODULES[kind];spec=SPECS[kind]
@@ -46,7 +50,7 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None):
             if m.dtype!=np.uint8 or m.shape!=a.shape[:2]:raise ValueError("Mask格式不符")
             raw=json.dumps(dict(schema=1,summary=result["summary"],objects=result["objects"],
                 mask=base64.b64encode(m.tobytes()).decode()),allow_nan=False,
-                default=lambda x:x.item() if isinstance(x,np.generic) else None).encode()
+                default=json_scalar).encode()
             summary,objects,mask=decode_result(raw,a.shape,spec["metrics"])
             if sha(p)!=h:raise ValueError("原图在运行时发生改变")
             overlay=a.copy()
