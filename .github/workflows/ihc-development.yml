@@ -1,0 +1,28 @@
+name: IHC development comparison
+on:
+  push:
+    paths:
+      - research_ihc_candidate.py
+      - benchmark_ihc_candidates.py
+      - .github/workflows/ihc-development.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt pyarrow==18.1.0
+      - run: python benchmark_ihc_candidates.py ihc-development-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ihc-development-comparison
+          path: |
+            ihc-development-output/comparison.csv
+            ihc-development-output/comparison.json
+          retention-days: 14
