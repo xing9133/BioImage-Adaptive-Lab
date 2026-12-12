@@ -495,6 +495,7 @@ class Window(QMainWindow):
         if not folder:return
         try:
             folder=Path(folder)
+            if sum((folder/name).exists() for name in ("algorithm-lock.json","specialist-lock.json","external-lock.json"))>1:raise ValueError("项目包含互斥的锁定记录，拒绝打开；请核对原项目，勿直接修改锁文件")
             if (folder/"external-lock.json").exists():
                 self.enter_external_project(folder);return
             if (folder/"specialist-lock.json").exists():
@@ -597,10 +598,23 @@ class Window(QMainWindow):
         self.paths=[]; self.list.clear(); self.file_count.setText("尚未导入图片"); self.clear_results(); self.cached_index=-1; self.cached_original=None;self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
         for v in self.views: v.set_image(None,"请选择图片")
         self.fit_views()
+        self.status.setText("准备就绪")
+
     def choose(self):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
-        self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.file_count.setText(f"已导入 {len(self.paths)} 张图片"); self.list.setCurrentRow(0)
+        known={p.resolve() for p in self.paths};new=[]
+        for f in files:
+            p=Path(f).resolve()
+            if p not in known:new.append(p);known.add(p)
+        if not new:
+            self.status.setText("未添加新图片：所选路径已在列表中");return
+        first=len(self.paths)
+        self.clear_results()
+        self.paths.extend(new);self.list.addItems([p.name for p in new])
+        self.file_count.setText(f"已导入 {len(self.paths)} 张图片")
+        self.list.setCurrentRow(first)
+        if self.cached_original is not None:self.status.setText(f"已添加 {len(new)} 张图片 · 原有磁盘结果保留，请重新分析当前列表")
     def open_layers(self):
         if self.result_kind!=EXTERNAL_KIND or not self.external_frozen or not self.root:return
         try:
@@ -809,8 +823,25 @@ class Window(QMainWindow):
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
         if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
+        if not yes:self.info()
+
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
+        if self.project:
+            try:
+                if sum((self.project/name).exists() for name in ("algorithm-lock.json","specialist-lock.json","external-lock.json"))!=1:raise ValueError("项目锁缺失或冲突")
+                kind=self.combo.currentData()
+                if kind==EXTERNAL_KIND:
+                    from external_workspace import project_record
+                    if project_record(self.registry,self.project)!=self.external_frozen:raise ValueError("外部项目锁已变化")
+                elif kind in SPECS:
+                    from specialist_freeze import local_lock
+                    lock=local_lock(self.registry,self.project)
+                    if lock["kind"]!=kind or lock["freeze_id"]!=self.local_frozen["freeze_id"]:raise ValueError("专项项目锁已变化")
+                else:
+                    lock=self.registry.project_lock(self.project)
+                    if lock["kind"]!=kind:raise ValueError("项目算法已变化")
+            except Exception as e:QMessageBox.warning(self,"项目不可运行",str(e));return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
         kind=self.combo.currentData()
         if kind in SPECS and not self.project and kind not in self.specialist_params:
