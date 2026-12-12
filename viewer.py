@@ -1,7 +1,7 @@
 """Display-only synchronized microscopy viewer. Never alters measured pixels."""
 import numpy as np
 from PySide6.QtCore import Qt, QRectF, QPointF, Signal
-from PySide6.QtGui import QImage, QPainter, QColor
+from PySide6.QtGui import QImage, QPainter, QColor, QPen, QPainterPath
 from PySide6.QtWidgets import QWidget
 from PIL import Image
 
@@ -34,12 +34,15 @@ def qimage(a):
 class ImagePane(QWidget):
     cameraChanged=Signal(float,float,float)
     pixelClicked=Signal(int,int)
+    gestureFinished=Signal(object)
+    gestureChanged=Signal(int)
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setMinimumSize(150,180)
         self.setMouseTracking(True)
         self.image=None; self.message="请选择图片"
         self.zoom=1.; self.cx=.5; self.cy=.5; self.drag=None; self.edit_mode=False
+        self.gesture_mode='click';self.gesture=[];self.gesture_radius=5;self.gesture_positive=True;self.gesture_active=False
         self.setCursor(Qt.OpenHandCursor)
 
     def set_image(self,a=None,message="尚未分析"):
@@ -72,7 +75,39 @@ class ImagePane(QWidget):
         else:
             p.setRenderHint(QPainter.SmoothPixmapTransform,self.zoom<=2)
             p.drawImage(self.target(),self.image)
+            self.draw_gesture(p)
         p.end()
+
+    def draw_gesture(self,p):
+        if not self.gesture:return
+        rect=self.target();s=self.scale()
+        points=[QPointF(rect.left()+(x+.5)*s,rect.top()+(y+.5)*s) for x,y in self.gesture]
+        color=QColor(60,240,160,180) if self.gesture_positive else QColor(255,100,100,180)
+        if self.gesture_mode=="stroke":
+            pen=QPen(color,max(1.,self.gesture_radius*2*s),Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin)
+        else:pen=QPen(color,2,Qt.DashLine)
+        p.setPen(pen)
+        if len(points)==1:p.drawPoint(points[0])
+        else:
+            path=QPainterPath(points[0])
+            for pt in points[1:]:path.lineTo(pt)
+            if self.gesture_mode=="polygon" and len(points)>2:path.closeSubpath()
+            p.drawPath(path)
+    def cancel_gesture(self):
+        self.gesture=[];self.gesture_active=False;self.gestureChanged.emit(0);self.update()
+    def configure_gesture(self,mode,radius=5,positive=True):
+        if mode not in ("click","stroke","polygon"):raise ValueError("未知编辑模式")
+        self.cancel_gesture();self.gesture_mode=mode;self.gesture_radius=int(radius);self.gesture_positive=bool(positive)
+    def finish_gesture(self):
+        if self.gesture_mode=="polygon" and len(set(self.gesture))<3:return False
+        if not self.gesture:return False
+        pts=list(self.gesture);self.cancel_gesture();self.gestureFinished.emit(pts);return True
+    def append_gesture(self,pixel):
+        if len(self.gesture)>=10000:
+            self.cancel_gesture();return False
+        if not self.gesture or pixel!=self.gesture[-1]:
+            self.gesture.append(pixel);self.gestureChanged.emit(len(self.gesture));self.update()
+        return True
 
     def wheelEvent(self,event):
         if self.image is None: return
@@ -93,23 +128,36 @@ class ImagePane(QWidget):
         return x,y
 
     def set_edit_mode(self,enabled):
-        self.edit_mode=bool(enabled);self.drag=None
+        self.cancel_gesture();self.edit_mode=bool(enabled);self.drag=None
         self.setCursor(Qt.CrossCursor if self.edit_mode else Qt.OpenHandCursor)
 
     def mousePressEvent(self,event):
         if self.edit_mode and event.button()==Qt.LeftButton:
             pixel=self.image_pixel(event.position())
-            if pixel is not None:self.pixelClicked.emit(*pixel)
+            if pixel is not None:
+                if self.gesture_mode=='stroke':
+                    self.cancel_gesture();self.gesture_active=True;self.append_gesture(pixel)
+                elif self.gesture_mode=='polygon':self.append_gesture(pixel)
+                else:self.pixelClicked.emit(*pixel)
             event.accept();return
         if self.image is not None and event.button()==Qt.LeftButton:
             self.drag=event.position(); self.setCursor(Qt.ClosedHandCursor); event.accept()
     def mouseMoveEvent(self,event):
+        if self.edit_mode and self.gesture_active:
+            pixel=self.image_pixel(event.position())
+            if pixel is None or not(event.buttons()&Qt.LeftButton):self.cancel_gesture()
+            else:self.append_gesture(pixel)
+            event.accept();return
         if self.drag is None or self.image is None:return
         diff=event.position()-self.drag; self.drag=event.position()
         rect=self.target()
         self.change_camera(self.zoom,self.cx-diff.x()/rect.width(),self.cy-diff.y()/rect.height())
         event.accept()
     def mouseReleaseEvent(self,event):
+        if self.edit_mode and self.gesture_active and event.button()==Qt.LeftButton:
+            pixel=self.image_pixel(event.position())
+            if pixel is None:self.cancel_gesture()
+            elif self.append_gesture(pixel):self.finish_gesture()
         self.drag=None; self.setCursor(Qt.CrossCursor if self.edit_mode else Qt.OpenHandCursor); event.accept()
     def mouseDoubleClickEvent(self,event):
         if not self.edit_mode:self.fit()

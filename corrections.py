@@ -112,6 +112,35 @@ class Correction:
         self.actions.append(dict(action="paint_mask",x=x,y=y,radius_px=radius,positive=bool(positive)))
         return True
 
+    def paint_path(self,points,radius,positive,polygon=False):
+        """One atomic patch per gesture; original pixel coordinates, no image resampling."""
+        if not isinstance(points,(tuple,list)) or not 1<=len(points)<=10000:
+            raise ValueError("无效画笔路径")
+        radius=int(radius)
+        if not 1<=radius<=100:raise ValueError("画笔半径须为1–100像素")
+        pts=[self.check_xy(*p) for p in points]
+        if polygon and len(set(pts))<3:raise ValueError("多边形至少三个不同顶点")
+        if polygon and abs(cv2.contourArea(np.asarray(pts,np.int32)))<.5:
+            raise ValueError("多边形面积无效")
+        h,w=self.mask.shape;pad=0 if polygon else radius
+        x0=max(0,min(p[0] for p in pts)-pad);x1=min(w,max(p[0] for p in pts)+pad+1)
+        y0=max(0,min(p[1] for p in pts)-pad);y1=min(h,max(p[1] for p in pts)+pad+1)
+        selected=np.zeros((y1-y0,x1-x0),np.uint8)
+        coords=np.asarray([(x-x0,y-y0) for x,y in pts],np.int32)
+        if polygon:
+            cv2.fillPoly(selected,[coords],1,lineType=cv2.LINE_8)
+        else:
+            # Rasterize contiguous brush with round endpoints; no gap when mouse events are sparse.
+            for x,y in coords:cv2.circle(selected,(int(x),int(y)),radius,1,-1,lineType=cv2.LINE_8)
+            if len(coords)>1:cv2.polylines(selected,[coords],False,1,2*radius,lineType=cv2.LINE_8)
+        patch=self.mask[y0:y1,x0:x1];old=patch.copy()
+        patch[selected>0]=255 if positive else 0
+        if np.array_equal(old,patch):return False
+        self.undo_stack.append(("paint",x0,x1,y0,y1,old))
+        self.actions.append(dict(action="polygon_mask" if polygon else "stroke_mask",points=[list(p) for p in pts],
+                                 radius_px=radius,positive=bool(positive),rasterization="opencv_line8_v1"))
+        return True
+
     def undo(self):
         if not self.undo_stack:return False
         op,*data=self.undo_stack.pop()

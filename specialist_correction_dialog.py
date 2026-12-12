@@ -4,17 +4,18 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,
     QSpinBox,QSplitter,QTableWidget,QTableWidgetItem,QHeaderView,QMessageBox,QInputDialog)
 from viewer import ImagePane,channel_view,compose_mask
 from specialist_corrections import SpecialistCorrection
+from mask_gestures import install_mask_tools
 
 class SpecialistCorrectionDialog(QDialog):
     def __init__(self,source,run,row,parent=None):
         super().__init__(parent);self.session=SpecialistCorrection(source,run,row);self.saved_path=None
         self.setWindowTitle("专项Mask人工精修");self.resize(1080,740)
         layout=QVBoxLayout(self);layout.setContentsMargins(16,16,16,16)
-        hint=QLabel("单击画笔补充或擦除区域；原始图及自动结果不修改。修正后点击重新定量，保存时再次重算。")
+        hint=QLabel("拖动画笔补充或擦除；多边形逐点选取后点击完成（Ctrl+Enter）；Ctrl+Z撤销。原始图及自动结果不修改。修正后点击重新定量，保存时再次重算。")
         hint.setWordWrap(True);layout.addWidget(hint)
         tools=QHBoxLayout();layout.addLayout(tools)
         self.mode=QComboBox()
-        for label,key in (("浏览/平移","pan"),("补充阳性区域","paint"),("擦除误检区域","erase")):self.mode.addItem(label,key)
+        for label,key in (("浏览/平移","pan"),("补充阳性区域","paint"),("擦除误检区域","erase"),("多边形补充","poly_add"),("多边形擦除","poly_erase")):self.mode.addItem(label,key)
         tools.addWidget(self.mode)
         self.radius=QSpinBox();self.radius.setRange(1,100);self.radius.setValue(5);tools.addWidget(QLabel("半径(px)"));tools.addWidget(self.radius)
         self.channel=QComboBox()
@@ -27,7 +28,7 @@ class SpecialistCorrectionDialog(QDialog):
         self.original=ImagePane();self.corrected=ImagePane()
         for p in (self.original,self.corrected):split.addWidget(p);p.cameraChanged.connect(self.sync)
         self.corrected.pixelClicked.connect(self.edit)
-        self.mode.currentIndexChanged.connect(lambda:self.corrected.set_edit_mode(self.mode.currentData()!="pan"))
+        install_mask_tools(self,tools,self.dirty)
         self.channel.currentIndexChanged.connect(self.render);self.display.currentIndexChanged.connect(self.render)
         self.table=QTableWidget();self.table.setColumnCount(3);self.table.setHorizontalHeaderLabels(["指标","自动结果","修正结果"])
         self.table.setEditTriggers(QTableWidget.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -73,11 +74,13 @@ class SpecialistCorrectionDialog(QDialog):
             self.save_button.setEnabled(False);self.status.setText("不能重算："+str(e))
             for i in range(self.table.rowCount()):self.table.setItem(i,2,QTableWidgetItem("无效"))
     def save(self):
+        if self.corrected.gesture:QMessageBox.warning(self,"未完成选区","请先完成或取消选区");return
         note,ok=QInputDialog.getMultiLineText(self,"修正理由","记录误检、漏检及修正依据，不按预期组间趋势调整。")
         if not ok:return
         try:self.saved_path=self.session.save(note);self.accept()
         except Exception as e:QMessageBox.warning(self,"保存失败",str(e))
     def reject(self):
+        if self.corrected.gesture:self.corrected.cancel_gesture();return
         if self.session.actions and not self.saved_path:
             if QMessageBox.question(self,"放弃修改","本次未保存的编辑将丢弃，是否关闭？")!=QMessageBox.Yes:return
         super().reject()

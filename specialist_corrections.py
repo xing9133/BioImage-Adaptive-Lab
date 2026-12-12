@@ -57,12 +57,13 @@ class SpecialistCorrection(Correction):
             write_csv(tmp/"objects.csv",objects)
             write_csv(tmp/"summary.csv",[dict(status="MANUAL_CORRECTION",**metrics)])
             shutil.copyfile(__file__,tmp/"correction_source.py")
+            shutil.copyfile(Path(__file__).with_name("corrections.py"),tmp/"mask_edit_source.py")
             shutil.copyfile(Path(__file__).with_name("specialist_measure.py"),tmp/"measurement_source.py")
             audit=dict(schema=1,kind=self.kind,created=stamp(),reviewer_reason=reason.strip(),
                 input_sha256=self.input_hash,source_folder=self.folder.name,automatic_files_sha256=self.hashes,
                 actions=self.actions,metrics=metrics,automatic_metrics=self.auto_metrics,physical_scale=self.scale,
                 parameters=self.params,environment=environment(),accuracy_certified=False,
-                output_sha256={f:sha(tmp/f) for f in OUTPUTS})
+                output_sha256={f:sha(tmp/f) for f in (*OUTPUTS,"mask_edit_source.py")})
             (tmp/"audit.json").write_bytes(canonical(audit))
             self.check_source();tmp.rename(target)
         except Exception:
@@ -75,6 +76,7 @@ def checked_revision(run,folder,revision,row,prov):
     if prov["algorithm"] in ("bodipy_droplets","ihc_nuclear"):expected.add("instances.npy")
     if prov["algorithm"] in ("tandem_lc3","tissue_dual"):expected.add("channels.npy")
     if prov["algorithm"]=="tissue_cell_dual":expected.update(("instances.npy","all_candidates.csv"))
+    if "mask_edit_source.py" in a["output_sha256"] and prov["algorithm"] in SUPPORTED:expected.add("mask_edit_source.py")
     if set(a["output_sha256"])!=expected:raise ValueError("人工修正文件清单不完整")
     for f,h in a["output_sha256"].items():
         if sha(path/f)!=h:raise ValueError("人工修正文件已变更")

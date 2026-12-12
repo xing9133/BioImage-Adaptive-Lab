@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,
 from PySide6.QtCore import Qt
 from viewer import ImagePane
 from corrections import Correction
+from mask_gestures import install_mask_tools
 
 class CorrectionDialog(QDialog):
     def __init__(self,source,run,row,parent=None):
@@ -12,13 +13,13 @@ class CorrectionDialog(QDialog):
         self.setWindowTitle("Transwell · 人工精修");self.resize(1120,760)
         layout=QVBoxLayout(self);layout.setContentsMargins(18,18,18,18);layout.setSpacing(10)
         title=QLabel("人工精修 · 自动结果保留");title.setObjectName("heading");layout.addWidget(title)
-        hint=QLabel("计数点和染色面积分别修正；添加细胞不自动填充面积。滚轮缩放，浏览模式可拖动；精修模式单击操作。")
+        hint=QLabel("计数点和染色面积分别修正；添加细胞不自动填充面积。滚轮缩放，浏览模式可拖动；细胞计数单击，面积画笔可拖动；多边形逐点选取后完成，Ctrl+Z撤销。")
         hint.setWordWrap(True);layout.addWidget(hint)
         tools=QHBoxLayout();layout.addLayout(tools)
         self.mode=QComboBox()
-        for label,key in (("浏览 / 平移","pan"),("添加细胞","add"),("删除细胞","delete"),("补充阳性区域","paint"),("擦除阳性区域","erase")):
+        for label,key in (("浏览 / 平移","pan"),("添加细胞","add"),("删除细胞","delete"),("补充阳性区域","paint"),("擦除阳性区域","erase"),("多边形补充","poly_add"),("多边形擦除","poly_erase")):
             self.mode.addItem(label,key)
-        tools.addWidget(self.mode);self.mode.currentIndexChanged.connect(self.mode_changed)
+        tools.addWidget(self.mode)
         tools.addWidget(QLabel("半径 (px)"));self.radius=QSpinBox();self.radius.setRange(1,100);self.radius.setValue(15);tools.addWidget(self.radius)
         self.undo=QPushButton("撤销");self.undo.clicked.connect(self.undo_action);tools.addWidget(self.undo)
         fit=QPushButton("适应窗口");fit.clicked.connect(lambda:self.sync(1,.5,.5));tools.addWidget(fit);tools.addStretch()
@@ -28,6 +29,7 @@ class CorrectionDialog(QDialog):
         for p in (self.original,self.corrected):
             split.addWidget(p);p.cameraChanged.connect(self.sync)
         self.corrected.pixelClicked.connect(self.edit)
+        install_mask_tools(self,tools,self.refresh)
         bottom=QHBoxLayout();layout.addLayout(bottom,1)
         self.metrics=QLabel();self.metrics.setWordWrap(True);bottom.addWidget(self.metrics,1)
         self.table=QTableWidget();self.table.setColumnCount(3);self.table.setHorizontalHeaderLabels(["对象 ID","X (px)","Y (px)"])
@@ -75,6 +77,7 @@ class CorrectionDialog(QDialog):
             self.sync(max(3,self.corrected.zoom),p["x"]/w,p["y"]/h)
 
     def save(self):
+        if self.corrected.gesture:QMessageBox.warning(self,"未完成选区","请先完成或取消选区");return
         note,ok=QInputDialog.getMultiLineText(self,"修正记录","请记录修正理由（如膜孔误检、粘连细胞漏检）")
         if not ok:return
         try:
@@ -83,6 +86,7 @@ class CorrectionDialog(QDialog):
         except Exception as e:QMessageBox.warning(self,"无法保存",str(e))
 
     def reject(self):
+        if self.corrected.gesture:self.corrected.cancel_gesture();return
         if self.session.actions and not self.saved_path:
             if QMessageBox.question(self,"放弃未保存修改？","关闭将丢弃本次未保存的人工修正。")!=QMessageBox.Yes:return
         super().reject()
