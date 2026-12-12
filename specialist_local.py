@@ -10,6 +10,7 @@ from registry import canonical,stamp,environment
 from external_protocol import decode_result,request
 from review_bundle import read_rows,csv_bytes,clean_rows
 from specialist_packages import SPECS
+from physical_scale import validate_scale,scaled_fields
 from specialists import (ihc_nuclear,ihc_dab_area,bodipy_droplets,fluorescence_mfi,filipin,
     tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)
 
@@ -20,9 +21,20 @@ def json_scalar(value):
     if isinstance(value,np.generic):return value.item()
     raise TypeError("仅允许数值型结果")
 
-def run_local(kind,paths,dest,params,progress=lambda *args:None):
+def execution_identity(kind):
+    mod=MODULES[kind]
+    base=Path(__file__).resolve().parent
+    files=("specialist_local.py","physical_scale.py","external_protocol.py","engine.py","algorithms/seed.py",
+           "specialist_packages.py","extension_review.py","registry.py")
+    return dict(algorithm=kind,version=SPECS[kind]["version"],source_sha256=sha(mod.__file__),
+                runtime_files={name:sha(base/name) for name in files},environment=environment())
+
+def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freeze_id=None,required_identity=None):
     if kind not in MODULES:raise ValueError("仅允许已安装的固定专项算法")
     mod=MODULES[kind];spec=SPECS[kind]
+    scale=validate_scale(scale)
+    identity=execution_identity(kind)
+    if required_identity is not None and identity!=required_identity:raise ValueError("当前安装源码或环境与冻结版本不一致；恢复原版本后再分析")
     if set(params)!=set(spec["params"]):raise ValueError("专项参数不完整")
     paths=[Path(p).resolve(strict=True) for p in paths]
     if not paths:raise ValueError("没有输入图片")
@@ -34,7 +46,8 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None):
     meta=dict(schema=1,backend="installed_specialist",algorithm=kind,version=spec["version"],
               parameters=params,metrics=spec["metrics"],scope=spec["scope"],environment=environment(),
               source_sha256=sha(snap/"algorithm.py"),runner_sha256=sha(snap/"specialist_local.py"),
-              created=stamp(),accuracy_certified=False,status="INCOMPLETE",expected_fields=len(paths))
+              created=stamp(),accuracy_certified=False,status="INCOMPLETE",expected_fields=len(paths),
+              execution_identity=identity,physical_scale=scale,freeze_id=freeze_id)
     (root/"provenance.json").write_bytes(canonical(meta))
     rows=[]
     for i,p in enumerate(paths,1):
@@ -57,8 +70,9 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None):
             cv2.drawContours(overlay,cv2.findContours(mask,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)[0],-1,(0,230,130),2)
             Image.fromarray(mask).save(folder/"mask.png")
             Image.fromarray(overlay).save(folder/"overlay.png")
+            objects=[dict(x,**scaled_fields(x,scale)) for x in objects]
             write_csv(folder/"objects.csv",objects)
-            row.update(input_sha256=h,status="OK",**summary)
+            row.update(input_sha256=h,status="OK",**summary,**scaled_fields(summary,scale))
             for name,key in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
                 row[key]=sha(folder/name)
         except Exception as e:row["error"]=str(e)[:2000]
@@ -89,7 +103,8 @@ def export_local_summary(root,paths,destination):
     if len(paths)!=len(rows):raise ValueError("图片数量不一致")
     for p,row in zip(paths,rows):
         if row["status"]=="OK" and sha(p)!=row["input_sha256"]:raise ValueError("原图已变更")
-        row.update(algorithm=m["algorithm"],algorithm_version=m["version"],result_source="LOCAL_CANDIDATE",
+        row.update(algorithm=m["algorithm"],algorithm_version=m["version"],result_source="LOCAL_FROZEN" if m.get("freeze_id") else "LOCAL_CANDIDATE",
+                   freeze_id=m.get("freeze_id"),um_per_px=(m.get("physical_scale") or {}).get("um_per_px"),
                    source_sha256=m["source_sha256"],parameter_sha256=hashlib.sha256(canonical(m["parameters"])).hexdigest())
     with Path(destination).open("xb") as f:f.write(csv_bytes(rows))
     return Path(destination)

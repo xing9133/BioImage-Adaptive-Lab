@@ -66,7 +66,7 @@ def list_frozen(registry,pid=None):
 def lock_external(registry,fid,project):
     record=get_frozen(registry,fid)
     project=Path(project).resolve();project.mkdir(parents=True,exist_ok=True)
-    if (project/"algorithm-lock.json").exists():raise ValueError("目录已被内置算法占用")
+    if any((project/f).exists() for f in ("algorithm-lock.json","specialist-lock.json")):raise ValueError("目录已被内置算法占用")
     path=project/"external-lock.json"
     lock={"schema":1,"freeze_id":fid,"created":stamp()}
     try:
@@ -79,7 +79,7 @@ def lock_external(registry,fid,project):
 
 def run_frozen_external(registry,project,paths,progress=lambda *args:None):
     project=Path(project).resolve()
-    if (project/"algorithm-lock.json").exists():raise ValueError("项目锁冲突")
+    if any((project/f).exists() for f in ("algorithm-lock.json","specialist-lock.json")):raise ValueError("项目锁冲突")
     lock=json.loads((project/"external-lock.json").read_text(encoding="utf-8"))
     if lock.get("schema")!=1:raise ValueError("项目锁无效")
     r=get_frozen(registry,lock["freeze_id"])
