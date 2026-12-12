@@ -13,6 +13,7 @@ from viewer import ImagePane,channel_view,compose_mask,read_mask
 from correction_dialog import CorrectionDialog
 from nc_correction_dialog import NCCorrectionDialog
 from review_bundle import export_review,list_revisions
+from result_dialog import ResultSelectionDialog
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -172,6 +173,8 @@ class Window(QMainWindow):
         self.correct.clicked.connect(self.open_correction);result_header.addWidget(self.correct)
         self.review=QPushButton("导出AI复核包");self.review.setEnabled(False)
         self.review.clicked.connect(self.open_review);result_header.addWidget(self.review)
+        self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
+        self.export_results.clicked.connect(self.open_results);result_header.addWidget(self.export_results)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
@@ -216,6 +219,14 @@ class Window(QMainWindow):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
+    def open_results(self):
+        if not self.root:return
+        try:
+            sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            d=ResultSelectionDialog(self.root,sources,self)
+            if d.exec() and d.saved_path:self.status.setText("视野汇总已保存："+str(d.saved_path))
+        except Exception as e:QMessageBox.warning(self,"结果导出",str(e))
+
     def open_review(self):
         i=self.list.currentRow()
         if not self.root or i not in self.result_indices or self.cached_result is None:return
@@ -256,6 +267,7 @@ class Window(QMainWindow):
     def clear_results(self):
         if hasattr(self,"correct"):self.correct.setEnabled(False)
         if hasattr(self,"review"):self.review.setEnabled(False)
+        if hasattr(self,"export_results"):self.export_results.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
         if hasattr(self,"views"): self.render_views()
@@ -327,6 +339,7 @@ class Window(QMainWindow):
         if self.project:self.combo.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
+        if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root))
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return

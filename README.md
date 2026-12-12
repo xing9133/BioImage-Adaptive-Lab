@@ -40,3 +40,6 @@ Research use only; not clinically validated.
 
 ## ChatGPT 网页复核
 详见 [复核数据包](docs/chatgpt-review.md)。本地手动导出单视野ZIP，可选指定人工修正版；无自动上传。返回的新版算法尚未接通可信执行审批。
+
+## 视野级结果版本管理
+可明确选择每个视野自动结果或一份人工修正版，再另存汇总CSV，保留来源、自动值、修正版ID、审计及父结果哈希；不自动采用最新版本，不合并生物学重复。
