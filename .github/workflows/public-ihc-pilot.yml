@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt pyarrow==18.1.0
       - run: python public_ihc_pilot.py public-pilot-output
       - uses: actions/upload-artifact@v4
         if: success()

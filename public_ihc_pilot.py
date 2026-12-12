@@ -15,6 +15,8 @@ from registry import canonical
 from engine import sha,write_csv
 
 DATASET="MedOtter/LyNSeC"
+REVISION="187b2e21db58394e9af6cdc5e8e2699ac31bd715"
+PARQUET=f"https://huggingface.co/datasets/{DATASET}/resolve/{REVISION}/data/lynsec1_ihc-00000-of-00001.parquet"
 SOURCE="https://zenodo.org/records/8065174"
 LICENSE="CC BY 4.0"
 PARAMS=dict(dab_threshold=.01,min_area=20,max_area=700,min_distance=4,max_eccentricity=.98)
@@ -31,11 +33,16 @@ def fetch(url,limit=8*1024*1024):
 
 def prepare_tile(row,folder):
     folder.mkdir(parents=True,exist_ok=False)
-    a=np.asarray(Image.open(io.BytesIO(fetch(row["image"]["src"]))))
-    z=np.asarray(Image.open(io.BytesIO(fetch(row["instance_mask"]["src"]))))
-    c=np.asarray(Image.open(io.BytesIO(fetch(row["class_mask"]["src"]))))
+    def decode(key):
+        blob=row[key]["bytes"]
+        if not isinstance(blob,bytes) or len(blob)>8*1024*1024:raise ValueError("Invalid encoded tile")
+        with Image.open(io.BytesIO(blob)) as im:
+            if im.format!="PNG" or im.size!=(512,512):raise ValueError("Unexpected PNG encoding")
+            print(key,im.mode,im.size)
+            return np.asarray(im).copy()
+    a,z,c=[decode(k) for k in ("image","instance_mask","class_mask")]
     if a.shape!=(512,512,3) or a.dtype!=np.uint8 or z.shape!=(512,512) or c.shape!=z.shape or not np.issubdtype(z.dtype,np.integer) or not np.isin(c,[0,1,2]).all():
-        raise ValueError("Unexpected source image or label format")
+        raise ValueError(f"Unexpected source format: RGB {a.shape}/{a.dtype}; instances {z.shape}/{z.dtype}; classes {c.shape}/{c.dtype} values {np.unique(c)[:20]}")
     if np.any(z<0) or not np.array_equal(z>0,c>0):raise ValueError("Instance and class foreground disagree")
     all_points=[];pos_points=[]
     for reg in regionprops(z.astype(np.int32)):
@@ -57,14 +64,29 @@ def prepare_tile(row,folder):
 def main():
     p=argparse.ArgumentParser();p.add_argument("output",type=Path);args=p.parse_args()
     out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
-    url="https://datasets-server.huggingface.co/rows?"+urlencode(dict(dataset=DATASET,config="default",split="lynsec1_ihc",offset=0,length=3))
-    data=json.loads(fetch(url))
-    items=data["rows"]
-    if len(items)!=3 or [r["row_idx"] for r in items]!=[0,1,2]:raise ValueError("Unexpected sample selection")
+    # Read original lossless encoded bytes, not dataset viewer thumbnails.
+    # Bounded streaming to disk, no dataset package or remote code execution.
+    import pyarrow.parquet as pq
+    parquet=out/"source.parquet"
+    total=0
+    with urlopen(Request(PARQUET,headers={"User-Agent":"BioImage-Adaptive-Lab public benchmark/1.1"}),timeout=60) as response,parquet.open("xb") as f:
+        while True:
+            chunk=response.read(1024*1024)
+            if not chunk:break
+            total+=len(chunk)
+            if total>220*1024*1024:raise ValueError("Parquet exceeds bounded download")
+            f.write(chunk)
+    parquet_hash=sha(parquet)
+    reader=pq.ParquetFile(parquet)
+    if reader.metadata.num_rows!=379:raise ValueError("Unexpected dataset row count")
+    items=next(reader.iter_batches(batch_size=3,columns=["id","image","instance_mask","class_mask","num_nuclei"])).to_pylist()
+    if [r["id"] for r in items]!=["0_l1","100_l1","101_l1"]:raise ValueError("Unexpected fixed sample identity")
+    del reader
+    parquet.unlink()
     ref=out/"reference";ref.mkdir();sources={};tiles=[]
     for i,item in enumerate(items,1):
         folder=f"{i:03d}"
-        source,info=prepare_tile(item["row"],ref/folder);sources[folder]=source;tiles.append(info)
+        source,info=prepare_tile(item,ref/folder);sources[folder]=source;tiles.append(info)
     run,rows=run_local("ihc_nuclear",list(sources.values()),out/"runs",PARAMS)
     draft=make_template(run,ref/"draft.json",role="holdout")
     meta=json.loads(draft.read_text(encoding="utf-8"))
@@ -75,7 +97,7 @@ def main():
     # Store actual metrics, hashes, source and fixed parameters, not a claim of accuracy certification.
     result=dict(dataset=DATASET,source=SOURCE,license=LICENSE,
         citation="Naji et al. HoLy-Net. Comput Biol Med 2024;170:107978. doi:10.1016/j.compbiomed.2024.107978",
-        selection="lynsec1_ihc rows 0..2, fixed exploratory pilot",params=PARAMS,tolerance_px=TOL,
+        selection="lynsec1_ihc rows 0..2, fixed exploratory pilot",dataset_revision=REVISION,parquet_sha256=parquet_hash,params=PARAMS,tolerance_px=TOL,
         tiles=tiles,means=report["means"],field_scores_sha256=report["field_scores_sha256"],accuracy_certified=False,
         limitations="Small mixed-marker pilot, not a representative Ki-67 cohort. Threshold not optimized; no generalization claim.")
     (out/"public-pilot.json").write_bytes(canonical(result))
