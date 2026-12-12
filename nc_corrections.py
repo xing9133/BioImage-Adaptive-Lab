@@ -24,7 +24,7 @@ class NCCorrection:
         if not (self.folder/"instances.npz").is_file():
             raise ValueError("旧版本不含逐细胞标签，请使用兼容的新候选版本整批重分析")
         parents=[self.run/"provenance.json",self.run/"summary.csv",*[self.folder/x for x in ("instances.npz","mask.png","overlay.png","objects.csv")]]
-        self.hashes={str(p.relative_to(self.run)):sha(p) for p in parents}
+        self.hashes={p.relative_to(self.run).as_posix():sha(p) for p in parents}
         self.check_source()
         with (self.run/"summary.csv").open(encoding="utf-8-sig",newline="") as f:
             rows=[r for r in csv.DictReader(f) if r["folder"]==self.folder_name]

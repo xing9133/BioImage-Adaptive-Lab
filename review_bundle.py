@@ -61,7 +61,9 @@ def verify_revision(run,folder,revision,row,prov):
     if a["source_folder"]!=folder or a["input_sha256"]!=row["input_sha256"] or a["kind"]!=prov["algorithm"]:
         raise ValueError("修正版与自动结果不匹配")
     allowed={"provenance.json","summary.csv",*[folder+"/"+f for f in AUTO_FILES]}
-    hashes=a["automatic_files_sha256"]
+    raw_hashes=a["automatic_files_sha256"]
+    hashes={name.replace("\\","/"):h for name,h in raw_hashes.items()}
+    if len(hashes)!=len(raw_hashes):raise ValueError("重复的父文件路径")
     required={"provenance.json","summary.csv",folder+"/mask.png",folder+"/objects.csv",folder+"/overlay.png"}
     if prov["algorithm"]=="nc":required.add(folder+"/instances.npz")
     if not required.issubset(hashes) or not set(hashes).issubset(allowed):raise ValueError("修正版父文件记录无效")

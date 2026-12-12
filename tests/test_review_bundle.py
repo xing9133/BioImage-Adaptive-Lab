@@ -36,3 +36,15 @@ class ReviewBundleTests(unittest.TestCase):
     def test_source_tamper_blocks_export(self):
         (self.run/"source_snapshot"/"engine.py").write_text("changed")
         with self.assertRaises(ValueError):export_review(self.src,self.run,"001",self.root/"bad.zip")
+
+    def test_legacy_windows_audit_paths(self):
+        s=NCCorrection(self.src,self.run,self.row);s.remove(s.ids()[0])
+        rev=s.save("Legacy path test")
+        p=rev/"audit.json";a=json.loads(p.read_text(encoding="utf-8"))
+        a["automatic_files_sha256"]={k.replace("/","\\"):v for k,v in a["automatic_files_sha256"].items()}
+        p.write_text(json.dumps(a),encoding="utf-8")
+        self.assertTrue(export_review(self.src,self.run,"001",self.root/"legacy.zip",revision=rev.name).is_file())
+        # Ambiguous duplicate normalized paths are rejected.
+        a["automatic_files_sha256"]["001/mask.png"]=a["automatic_files_sha256"]["001\\mask.png"]
+        p.write_text(json.dumps(a),encoding="utf-8")
+        with self.assertRaises(ValueError):export_review(self.src,self.run,"001",self.root/"duplicate.zip",revision=rev.name)

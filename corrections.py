@@ -34,7 +34,7 @@ class Correction:
         self.folder=self.run/folder
         self.parents=[self.run/"provenance.json",self.run/"summary.csv",
                       *[self.folder/x for x in ("mask.png","objects.csv","overlay.png")]]
-        self.hashes={str(p.relative_to(self.run)):sha(p) for p in self.parents}
+        self.hashes={p.relative_to(self.run).as_posix():sha(p) for p in self.parents}
         self.input_hash=row["input_sha256"]
         self.check_source()
         # Ensure the supplied row corresponds to the persisted automatic summary.
