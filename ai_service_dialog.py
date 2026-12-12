@@ -1,25 +1,26 @@
 """Explicit text request review; settings contain no secrets."""
 import os,json
-from PySide6.QtCore import QThread,Signal
+from PySide6.QtCore import QThread,Signal,Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QLineEdit,QComboBox,QSpinBox,
     QPlainTextEdit,QPushButton,QMessageBox,QCheckBox,QFileDialog)
 from ai_service import DEFAULT,PRESETS,load_config,save_config,validate_config
 
 class AIWorker(QThread):
     done=Signal(object);failed=Signal(str)
-    def __init__(self,budget,config,key,text,parent=None):
-        super().__init__(parent);self.budget=budget;self.config=config;self.key=key;self.text=text
+    def __init__(self,budget,config,key,text,parent=None,images=()):
+        super().__init__(parent);self.budget=budget;self.config=config;self.key=key;self.text=text;self.images=tuple(images)
     def run(self):
-        try:self.done.emit(self.budget.send(self.config,self.key,self.text))
+        try:self.done.emit(self.budget.send(self.config,self.key,self.text,images=self.images))
         except Exception as e:self.failed.emit(str(e).replace(self.key,"[redacted]") if self.key else str(e))
-        finally:self.key="";self.text=""
+        finally:self.key="";self.text="";self.images=()
 
 class AIServiceDialog(QDialog):
-    def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None):
-        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None
-        self.setWindowTitle("AI服务 · 文本协作");self.resize(850,780)
+    def __init__(self,registry,budget,parent=None,prompt="",expected_metrics=None,images=()):
+        super().__init__(parent);self.registry=registry;self.budget=budget;self.worker=None;self.expected_metrics=dict(expected_metrics or {});self.complete_text=None;self.images=tuple(images)
+        self.setWindowTitle("AI服务 · 图像协作" if self.images else "AI服务 · 文本协作");self.resize(850,780)
         layout=QVBoxLayout(self)
-        hint=QLabel("仅主动发送下方可见文本，不上传图片或文件，不执行返回代码。使用自己的API密钥及额度。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
+        hint=QLabel(("仅在确认后发送下方预览的无损RGB图像及文本，像素仍可能含敏感信息。" if self.images else "仅主动发送下方可见文本，不上传图片或文件。")+"不执行返回代码。兼容中转需自行核实隐私与计费；ChatGPT订阅不是API密钥。")
         hint.setWordWrap(True);layout.addWidget(hint)
         form=QFormLayout();layout.addLayout(form)
         self.provider=QComboBox()
@@ -43,16 +44,26 @@ class AIServiceDialog(QDialog):
         self.tokens.setValue(c["max_output_tokens"]);self.requests.setValue(c["max_requests"]);self.timeout.setValue(c["timeout_s"])
         layout.addWidget(QLabel("准备发送的文本（请先检查，不含未授权研究数据）"))
         self.prompt=QPlainTextEdit(prompt);layout.addWidget(self.prompt,1)
+        self.image_consent=QCheckBox("我确认全部所选图像允许发送至当前服务商（非匿名化保证）。");self.image_consent.setVisible(bool(self.images))
+        if self.images:
+            self.image_combo=QComboBox()
+            for i,im in enumerate(self.images):self.image_combo.addItem(f"{im.label} · {im.width}×{im.height} · {im.sha256[:12]}",i)
+            layout.addWidget(self.image_combo);self.image_preview=QLabel();self.image_preview.setAlignment(Qt.AlignCenter);self.image_preview.setMinimumHeight(100);layout.addWidget(self.image_preview)
+            self.image_combo.currentIndexChanged.connect(self.show_image);self.show_image()
+        layout.addWidget(self.image_consent)
         self.consent=QCheckBox("我已检查当前文本与服务地址，授权本次发送并承担API费用。");layout.addWidget(self.consent)
         row=QHBoxLayout();layout.addLayout(row)
         self.save_button=QPushButton("保存非密钥设置");self.save_button.clicked.connect(self.save);row.addWidget(self.save_button)
-        self.send_button=QPushButton("发送当前文本");self.send_button.clicked.connect(self.send);row.addWidget(self.send_button)
+        self.send_button=QPushButton("发送所选图像与文本" if self.images else "发送当前文本");self.send_button.clicked.connect(self.send);row.addWidget(self.send_button)
         self.test_button=QPushButton("连接测试（计费请求）");self.test_button.clicked.connect(lambda:self.send(True));row.addWidget(self.test_button)
         self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
         self.output=QPlainTextEdit();self.output.setReadOnly(True);layout.addWidget(self.output,2)
         self.package_button=QPushButton("生成待审核候选ZIP");self.package_button.setVisible(bool(self.expected_metrics));self.package_button.setEnabled(False);self.package_button.clicked.connect(self.package);layout.addWidget(self.package_button)
         close=QPushButton("关闭");close.clicked.connect(self.reject);layout.addWidget(close)
         self.update_status()
+    def show_image(self,*args):
+        im=self.images[self.image_combo.currentData()];p=QPixmap();p.loadFromData(im.png,"PNG")
+        self.image_preview.setPixmap(p.scaled(480,160,Qt.KeepAspectRatio,Qt.SmoothTransformation))
     def preset(self,*args):
         p=self.provider.currentData();url,field=PRESETS[p]
         self.url.setText(url);self.field.setCurrentIndex(self.field.findData(field))
@@ -71,11 +82,13 @@ class AIServiceDialog(QDialog):
         try:
             c=self.config();key=self.key.text() or os.environ.get(c["key_env"],"")
             text="Reply with the single word OK." if test else self.prompt.toPlainText()
+            images=() if test else self.images
+            if images and (c["provider"]=="deepseek" or not self.image_consent.isChecked()):raise ValueError("请选择支持视觉输入的OpenAI/兼容模型并确认图像发送")
             if not key:raise ValueError("请设置密钥环境变量或临时密钥")
             if not self.consent.isChecked():raise ValueError("请确认本次文本发送及计费")
-            if QMessageBox.question(self,"确认API请求",c["base_url"]+"\n模型："+c["model"]+"\n"+("仅发送连接测试文本。" if test else "将发送当前编辑区完整文本。")+"\n可能产生费用，失败不自动重试。")!=QMessageBox.Yes:return
-            self.consent.setChecked(False)
-            self.worker=AIWorker(self.budget,c,key,text,self)
+            if QMessageBox.question(self,"确认API请求",c["base_url"]+"\n模型："+c["model"]+"\n"+("仅发送连接测试文本。" if test else f"将发送当前编辑区完整文本及 {len(images)} 张图像。")+"\n可能产生费用，失败不自动重试。")!=QMessageBox.Yes:return
+            self.consent.setChecked(False);self.image_consent.setChecked(False)
+            self.worker=AIWorker(self.budget,c,key,text,self,images=images)
             self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
             for b in (self.send_button,self.test_button,self.save_button):b.setEnabled(False)
             self.complete_text=None;self.package_button.setEnabled(False);self.output.clear();self.update_status("正在请求…");self.worker.start()
