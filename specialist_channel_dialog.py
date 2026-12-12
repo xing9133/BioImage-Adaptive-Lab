@@ -8,7 +8,7 @@ from specialist_channel_correction import ChannelCorrection
 
 class ChannelCorrectionDialog(QDialog):
     def __init__(self,source,run,row,parent=None):
-        super().__init__(parent);self.session=ChannelCorrection(source,run,row);self.saved_path=None;self.selected=None
+        super().__init__(parent);self.session=ChannelCorrection(source,run,row);self.saved_path=None;self.selected=None;self.first=None
         self.lc3=self.session.kind=="tandem_lc3"
         self.setWindowTitle("LC3双通道斑点及分类精修" if self.lc3 else "组织双标独立通道精修");self.resize(1100,740)
         layout=QVBoxLayout(self);layout.setContentsMargins(16,16,16,16)
@@ -19,7 +19,7 @@ class ChannelCorrectionDialog(QDialog):
         for i,k in enumerate(("mCherry红斑","GFP绿斑") if self.lc3 else ("标记A","标记B")):self.channel.addItem(k,i)
         tools.addWidget(QLabel("编辑通道"));tools.addWidget(self.channel)
         self.mode=QComboBox()
-        modes=[("浏览/平移","pan"),("点击选择","select"),("新增斑点","new"),("补画选中","paint"),("擦除选中","erase")] if self.lc3 else [("浏览/平移","pan"),("补充区域","paint"),("擦除区域","erase")]
+        modes=[("浏览/平移","pan"),("点击选择","select"),("新增斑点","new"),("补画选中","paint"),("擦除选中","erase"),("合并到选中","merge"),("两点拆分","split")] if self.lc3 else [("浏览/平移","pan"),("补充区域","paint"),("擦除区域","erase")]
         for title,key in modes:self.mode.addItem(title,key)
         tools.addWidget(self.mode);tools.addWidget(QLabel("半径(px)"));self.radius=QSpinBox();self.radius.setRange(1,100);self.radius.setValue(3);tools.addWidget(self.radius)
         self.display=QComboBox();self.display.addItem("双通道轮廓",False);self.display.addItem("仅当前通道",True);tools.addWidget(self.display)
@@ -44,12 +44,14 @@ class ChannelCorrectionDialog(QDialog):
         self.save_button=QPushButton("保存独立修正版");self.save_button.clicked.connect(self.save);buttons.addWidget(self.save_button)
         b=QPushButton("关闭");b.clicked.connect(self.reject);buttons.addWidget(b)
         self.channel.currentIndexChanged.connect(self.channel_changed);self.display.currentIndexChanged.connect(self.refresh)
-        self.mode.currentIndexChanged.connect(lambda:self.edited.set_edit_mode(self.mode.currentData()!="pan"))
+        self.mode.currentIndexChanged.connect(self.mode_changed)
         self.refresh()
     def sync(self,z,x,y):
         for p in (self.original,self.edited):p.set_camera(z,x,y)
+    def mode_changed(self,*args):
+        self.first=None;self.edited.set_edit_mode(self.mode.currentData()!='pan')
     def channel_changed(self,*args):
-        self.selected=None;self.refresh()
+        self.first=None;self.selected=None;self.refresh()
     def refresh(self,*args):
         c=self.channel.currentData();s,rows,_=self.session.remeasure();old=self.session.auto_metrics
         if self.selected not in self.session.ids(c):self.selected=None
@@ -83,13 +85,18 @@ class ChannelCorrectionDialog(QDialog):
     def edit(self,x,y):
         c=self.channel.currentData();mode=self.mode.currentData()
         try:
-            if mode=="select":self.selected=self.session.pixel(c,x,y) or None;self.display.setCurrentIndex(1)
+            if mode=="select":self.first=None;self.selected=self.session.pixel(c,x,y) or None;self.display.setCurrentIndex(1)
             elif mode=="new":
                 self.session.brush(c,None,x,y,self.radius.value(),True,True);self.selected=self.session.pixel(c,x,y)
             elif mode in ("paint","erase"):self.session.brush(c,self.selected,x,y,self.radius.value(),mode=="paint")
+            elif mode=="merge":self.session.merge(c,self.selected,self.session.pixel(c,x,y))
+            elif mode=="split":
+                if not self.selected or self.session.pixel(c,x,y)!=self.selected:raise ValueError("请在选定斑点内点击")
+                if self.first is None:self.first=(x,y);self.status.setText("已记录第一种子，请点击第二点");return
+                first=self.first;self.first=None;self.session.split(c,self.selected,first,(x,y))
             else:return
             self.refresh()
-        except Exception as e:QMessageBox.warning(self,"通道编辑",str(e))
+        except Exception as e:self.first=None;QMessageBox.warning(self,"通道编辑",str(e))
     def remove(self):
         try:self.session.remove(self.channel.currentData(),self.selected);self.refresh()
         except Exception as e:QMessageBox.warning(self,"删除斑点",str(e))
@@ -99,7 +106,7 @@ class ChannelCorrectionDialog(QDialog):
             self.session.classify(self.selected,value);self.refresh()
         except Exception as e:QMessageBox.warning(self,"斑点分类",str(e))
     def undo(self):
-        if self.session.undo():self.refresh()
+        if self.session.undo():self.first=None;self.refresh()
     def save(self):
         note,ok=QInputDialog.getMultiLineText(self,"修正依据","记录独立通道识别错误或分类依据，不按预期组间结果调整。")
         if not ok:return

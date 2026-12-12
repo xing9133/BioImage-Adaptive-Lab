@@ -48,3 +48,18 @@ class ChannelTests(unittest.TestCase):
             self.assertEqual(s["b_mfi_in_a"],80)
             self.assertTrue(c.undo())
             self.assertEqual(c.remeasure()[0]["overlap_area_px2"],16)
+
+    def test_split_merge_keeps_other_channel(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);p=root/"field.png";a=np.zeros((32,32,3),np.uint8)
+            a[10:15,10:20,0]=100;a[10:15,10:15,1]=100
+            Image.fromarray(a).save(p)
+            params=dict(red_channel=0,green_channel=1,red_threshold=50,green_threshold=50,min_area=3,max_area=100,overlap_fraction=.5)
+            out,rows=run_local("tandem_lc3",[p],root,params)
+            c=ChannelCorrection(p,out,rows[0]);green=c.channels[1].copy();ident=c.pixel(0,11,12)
+            c.split(0,ident,(11,12),(18,12))
+            s,_,_=c.remeasure();self.assertEqual(s["red_puncta"],2);self.assertEqual(s["red_puncta_area_px2"],50)
+            self.assertTrue(np.array_equal(green,c.channels[1]))
+            other=next(iter(c.ids(0)-{ident}));c.merge(0,ident,other)
+            self.assertEqual(c.remeasure()[0]["red_puncta"],1)
+            self.assertTrue(c.undo());self.assertEqual(c.remeasure()[0]["red_puncta"],2)

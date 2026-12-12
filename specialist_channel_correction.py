@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import cv2
 from PIL import Image
-from skimage import measure
+from skimage import measure,segmentation
+from scipy import ndimage as ndi
 from algorithms.seed import rgb8
 from engine import sha,write_csv
 from registry import canonical,stamp,environment
@@ -80,6 +81,25 @@ class ChannelCorrection:
         if c==0:ov.pop(ident,None)
         else:ov.clear()
         return self.commit(z,ov,dict(action="remove",channel=c,id=ident))
+    def merge(self,c,keep,other):
+        if self.kind!="tandem_lc3" or c not in (0,1) or keep==other or not {keep,other}<=self.ids(c):
+            raise ValueError("请选择同通道两个不同斑点")
+        z=self.channels.copy();z[c][z[c]==other]=keep;ov=self.overrides.copy()
+        if c==0:ov.pop(keep,None);ov.pop(other,None)
+        else:ov.clear()
+        return self.commit(z,ov,dict(action="merge",channel=c,keep=keep,removed=other))
+    def split(self,c,ident,first,second):
+        if self.kind!="tandem_lc3" or not ident or first==second or any(self.pixel(c,*p)!=ident for p in (first,second)):
+            raise ValueError("两点须在同一选定斑点内")
+        mask=self.channels[c]==ident;markers=np.zeros(mask.shape,np.int32)
+        markers[first[1],first[0]]=1;markers[second[1],second[0]]=2
+        parts=segmentation.watershed(-ndi.distance_transform_edt(mask),markers,mask=mask)
+        if not np.any(parts==1) or not np.any(parts==2):raise ValueError("拆分失败")
+        new=int(self.channels[c].max())+1;z=self.channels.copy();z[c][parts==2]=new
+        ov=self.overrides.copy()
+        if c==0:ov.pop(ident,None)
+        else:ov.clear()
+        return self.commit(z,ov,dict(action="split",channel=c,id=ident,new_id=new,first=list(first),second=list(second)))
     def classify(self,ident,value):
         if self.kind!="tandem_lc3" or ident not in self.ids(0) or value not in (0,1,None):raise ValueError("请选择红斑")
         ov=self.overrides.copy()

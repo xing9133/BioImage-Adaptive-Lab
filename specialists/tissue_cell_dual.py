@@ -4,6 +4,12 @@ from scipy import ndimage as ndi
 from skimage import measure,morphology,segmentation,feature
 
 def analyze(image,params):
+    return _analyze(image,params,False)
+
+def analyze_instances(image,params):
+    return _analyze(image,params,True)
+
+def _analyze(image,params,instances):
     required={"nuclear_channel","channel_a","channel_b","nuclear_threshold","threshold_a","threshold_b",
               "min_nucleus_area","max_nucleus_area","peak_distance","roi_radius","marker_fraction","target_region"}
     if set(params)!=required:raise ValueError("Require all calibrated parameters")
@@ -56,8 +62,10 @@ def analyze(image,params):
         rows.append(dict(id=reg.label,x=float(x),y=float(y),nuclear_area_px2=int(reg.area),
                          proxy_area_px2=area,a_positive_fraction=a_coverage,b_mfi=mfi,b_positive=positive))
     count=len(rows);pos=sum(x["b_positive"] for x in rows)
-    return dict(summary=dict(valid_nuclei=valid,excluded_nuclei=excluded,a_positive_cells=count,
+    result=dict(summary=dict(valid_nuclei=valid,excluded_nuclei=excluded,a_positive_cells=count,
         a_b_positive_cells=pos,b_positive_percent_in_a=100*pos/count if count else None,
         mean_b_mfi_in_a=float(np.mean([x["b_mfi"] for x in rows])) if count else None,
         a_saturation_percent=float((a==255).mean()*100),b_saturation_percent=float((b==255).mean()*100)),
         objects=rows,mask=positive_mask.astype(np.uint8)*255)
+    if instances:result["instances"]=labels.astype(np.int32)
+    return result

@@ -74,6 +74,7 @@ def checked_revision(run,folder,revision,row,prov):
     expected=set(OUTPUTS)
     if prov["algorithm"] in ("bodipy_droplets","ihc_nuclear"):expected.add("instances.npy")
     if prov["algorithm"] in ("tandem_lc3","tissue_dual"):expected.add("channels.npy")
+    if prov["algorithm"]=="tissue_cell_dual":expected.update(("instances.npy","all_candidates.csv"))
     if set(a["output_sha256"])!=expected:raise ValueError("人工修正文件清单不完整")
     for f,h in a["output_sha256"].items():
         if sha(path/f)!=h:raise ValueError("人工修正文件已变更")

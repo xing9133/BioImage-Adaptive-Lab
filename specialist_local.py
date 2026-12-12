@@ -14,7 +14,7 @@ from physical_scale import validate_scale,scaled_fields
 from specialists import (ihc_nuclear,ihc_dab_area,bodipy_droplets,fluorescence_mfi,filipin,
     tissue_dual,tandem_lc3,mitochondria_network,microglia_morphology,tissue_cell_dual)
 
-INSTANCE_KINDS={'bodipy_droplets','ihc_nuclear'}
+INSTANCE_KINDS={'bodipy_droplets','ihc_nuclear','tissue_cell_dual'}
 CHANNEL_KINDS={'tandem_lc3','tissue_dual'}
 
 MODULES={m.__name__.split(".")[-1]:m for m in (ihc_nuclear,ihc_dab_area,bodipy_droplets,
@@ -68,7 +68,8 @@ def run_local(kind,paths,dest,params,progress=lambda *args:None,scale=None,freez
             instances=result.get('instances')
             if kind in INSTANCE_KINDS:
                 if instances is None or instances.shape!=a.shape[:2] or instances.dtype!=np.int32 or np.any(instances<0):raise ValueError('实例标签无效')
-                if set(np.unique(instances))-{0}!={x['id'] for x in result['objects']}:raise ValueError('实例ID与对象列表不匹配')
+                ids=set(np.unique(instances))-{0};measured={x['id'] for x in result['objects']}
+                if (kind!='tissue_cell_dual' and ids!=measured) or not measured<=ids:raise ValueError('实例ID与对象列表不匹配')
             m=result["mask"]
             if m.dtype!=np.uint8 or m.shape!=a.shape[:2]:raise ValueError("Mask格式不符")
             raw=json.dumps(dict(schema=1,summary=result["summary"],objects=result["objects"],
