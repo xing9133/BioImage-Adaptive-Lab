@@ -13,6 +13,7 @@ import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
@@ -93,11 +94,16 @@ class Registry:
                 );
             """)
 
+    @contextmanager
     def connect(self):
         c = sqlite3.connect(self.db, timeout=15)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys=ON")
-        return c
+        try:
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA foreign_keys=ON")
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def _register(self, blob, trusted=False):
         pid, m, _ = inspect_bundle(blob)
