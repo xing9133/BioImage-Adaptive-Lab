@@ -170,7 +170,7 @@ class Window(QMainWindow):
         self.setWindowTitle("BioImage Adaptive Lab | 科研图像定量")
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
-        self.registry=Registry()
+        self.registry=Registry();self.seed_lock=None
         self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None;self.external_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
         self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
@@ -399,7 +399,7 @@ class Window(QMainWindow):
         record=project_record(self.registry,folder)
         if keep_images:self.clear_results()
         else:self.reset()
-        self.remove_external_entry();self.local_frozen=None;self.project=Path(folder);self.external_frozen=record
+        self.remove_external_entry();self.local_frozen=None;self.seed_lock=None;self.project=Path(folder);self.external_frozen=record
         self.combo.blockSignals(True)
         self.combo.addItem(record["manifest"]["name"]+" · 自定义冻结",EXTERNAL_KIND)
         self.combo.setCurrentIndex(self.combo.findData(EXTERNAL_KIND));self.combo.blockSignals(False)
@@ -447,7 +447,7 @@ class Window(QMainWindow):
         record=get_local(self.registry,lock["freeze_id"])
         if keep_images:self.clear_results()
         else:self.reset()
-        self.remove_external_entry();self.project=Path(folder);self.local_frozen=record
+        self.remove_external_entry();self.seed_lock=None;self.project=Path(folder);self.local_frozen=record
         self.combo.setCurrentIndex(self.combo.findData(lock["kind"]))
         self.combo.setEnabled(False);self.info()
         self.project_status.setText("专项已锁定 · "+self.project.name+" · "+lock["freeze_id"][:12])
@@ -485,7 +485,7 @@ class Window(QMainWindow):
             if not folder:return
             if QMessageBox.question(self,"锁定项目",selected["scope"]+"\n"+selected["warning"]+"\n确认锁定此版本？")!=QMessageBox.Yes:return
             folder=Path(folder);lock=self.registry.lock_project(folder,kind,selected["id"])
-            self.clear_results();self.project=folder;self.combo.setEnabled(False);self.info()
+            self.clear_results();self.project=folder;self.seed_lock=dict(lock);self.combo.setEnabled(False);self.info()
             self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
             self.start.setText("批量分析 · 锁定版本")
         except Exception as e:QMessageBox.warning(self,"匹配算法",str(e))
@@ -515,13 +515,13 @@ class Window(QMainWindow):
                 m=json.loads(self.registry.get(pid)["manifest"])
                 if QMessageBox.question(self,"锁定实验项目","将此目录永久锁定为 "+m["name"]+" · "+m["version"]+"？\n换版本请建立新的重分析目录。")!=QMessageBox.Yes:return
                 lock=self.registry.lock_project(folder,kind,pid)
-            self.reset();self.remove_external_entry(); self.project=folder; self.local_frozen=None
+            self.reset();self.remove_external_entry(); self.project=folder; self.local_frozen=None;self.seed_lock=dict(lock)
             self.combo.setCurrentIndex(self.combo.findData(lock["kind"])); self.combo.setEnabled(False); self.info()
             self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
             self.start.setText("批量分析 · 锁定版本")
         except Exception as e: QMessageBox.warning(self,"实验项目",str(e))
     def leave_project(self):
-        self.reset();self.remove_external_entry(); self.project=None; self.local_frozen=None; self.combo.setEnabled(True); self.info()
+        self.reset();self.remove_external_entry(); self.project=None; self.local_frozen=None;self.seed_lock=None; self.combo.setEnabled(True); self.info()
         self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
     def filter_algorithms(self,*args):
         if self.project:return
@@ -558,7 +558,7 @@ class Window(QMainWindow):
         if kind in SPECS:
             self.start.setEnabled(True);self.one.setEnabled(True)
             scope_cn={
-                "ihc_nuclear":"H-DAB核阳性候选；公开三视野核分割表现不足，必须人工审核。",
+                "ihc_nuclear":"H-DAB核阳性候选；公开开发集核分割仍存在偏差，必须人工审核。",
                 "ihc_dab_area":"H-DAB阳性面积及光密度代理；组织区域需复核。",
                 "bodipy_droplets":"指定通道脂滴；面积占比以视野为分母。",
                 "fluorescence_mfi":"指定通道全视野及阳性区域MFI。",
@@ -612,6 +612,7 @@ class Window(QMainWindow):
         first=len(self.paths)
         self.clear_results()
         self.paths.extend(new);self.list.addItems([p.name for p in new])
+        for idx,p in enumerate(self.paths):self.list.item(idx).setToolTip(str(p))
         self.file_count.setText(f"已导入 {len(self.paths)} 张图片")
         self.list.setCurrentRow(first)
         if self.cached_original is not None:self.status.setText(f"已添加 {len(new)} 张图片 · 原有磁盘结果保留，请重新分析当前列表")
@@ -728,6 +729,8 @@ class Window(QMainWindow):
         if hasattr(self,"validation_button"):self.validation_button.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
+        self.bar.setValue(0)
+        self.status.setText("待分析" if self.paths else "准备就绪")
         if hasattr(self,"views"): self.render_views()
 
     def sync_camera(self,z,x,y):
@@ -743,7 +746,9 @@ class Window(QMainWindow):
 
     def select_result(self,row,column):
         if 0<=row<len(self.result_indices):
-            self.list.setCurrentRow(self.result_indices[row])
+            index=self.result_indices[row]
+            if self.list.currentRow()==index:self.preview(index)
+            else:self.list.setCurrentRow(index)
 
     def preview(self,i):
         if i<0 or i>=len(self.paths):return
@@ -762,6 +767,10 @@ class Window(QMainWindow):
                 self.cached_original=None
                 self.status.setText("图像不能用于当前RGB8分析："+str(e))
         self.cached_result=None
+        if self.cached_original is not None and not (self.worker and self.worker.isRunning()):
+            if self.root:
+                self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in self.rows)}/{len(self.job_indices)} 成功 · {self.root}")
+            else:self.status.setText(f"已选择视野 {i+1}/{len(self.paths)} · {self.paths[i].name}")
         if self.root and i in self.result_indices:
             j=self.result_indices.index(i); row=self.rows[j]; folder=self.root/row["folder"]
             try:
@@ -770,7 +779,9 @@ class Window(QMainWindow):
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
                 if self.result_kind in SPECS or self.result_kind==EXTERNAL_KIND:
                     if sha(folder/"overlay.png")!=row["overlay_sha256"] or sha(folder/"mask.png")!=row["mask_sha256"]:raise ValueError("专项结果文件已变更")
-                self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
+                overlay,mask=rgb8(folder/"overlay.png"),read_mask(folder/"mask.png")
+                if overlay.shape!=self.cached_original.shape or mask.shape[:2]!=self.cached_original.shape[:2]:raise ValueError("结果尺寸与原图不符")
+                self.cached_result=(overlay,mask)
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
         layer_available=bool(self.result_kind==EXTERNAL_KIND and self.external_frozen and self.external_frozen["manifest"].get("layers") and self.root)
         self.layers_button.setVisible(layer_available);self.layers_button.setEnabled(layer_available and not (self.worker and self.worker.isRunning()))
@@ -823,25 +834,33 @@ class Window(QMainWindow):
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
         if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
-        if not yes:self.info()
+        if not yes:
+            self.info()
+            try:self.check_project_identity()
+            except Exception as e:
+                self.start.setEnabled(False);self.one.setEnabled(False);self.scope.setToolTip(str(e))
 
+    def check_project_identity(self):
+        if not self.project:return
+        if sum((self.project/name).exists() for name in ("algorithm-lock.json","specialist-lock.json","external-lock.json"))!=1:
+            raise ValueError("项目锁缺失或冲突")
+        kind=self.combo.currentData()
+        if kind==EXTERNAL_KIND:
+            from external_workspace import project_record
+            if project_record(self.registry,self.project)!=self.external_frozen:raise ValueError("外部项目锁已变化")
+        elif kind in SPECS:
+            from specialist_freeze import local_lock
+            lock=local_lock(self.registry,self.project)
+            if not self.local_frozen or lock["kind"]!=kind or lock["freeze_id"]!=self.local_frozen["freeze_id"]:raise ValueError("专项项目锁已变化")
+        else:
+            lock=self.registry.project_lock(self.project)
+            if lock["kind"]!=kind or lock!=self.seed_lock:raise ValueError("项目锁或冻结包已变化")
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
-        if self.project:
-            try:
-                if sum((self.project/name).exists() for name in ("algorithm-lock.json","specialist-lock.json","external-lock.json"))!=1:raise ValueError("项目锁缺失或冲突")
-                kind=self.combo.currentData()
-                if kind==EXTERNAL_KIND:
-                    from external_workspace import project_record
-                    if project_record(self.registry,self.project)!=self.external_frozen:raise ValueError("外部项目锁已变化")
-                elif kind in SPECS:
-                    from specialist_freeze import local_lock
-                    lock=local_lock(self.registry,self.project)
-                    if lock["kind"]!=kind or lock["freeze_id"]!=self.local_frozen["freeze_id"]:raise ValueError("专项项目锁已变化")
-                else:
-                    lock=self.registry.project_lock(self.project)
-                    if lock["kind"]!=kind:raise ValueError("项目算法已变化")
-            except Exception as e:QMessageBox.warning(self,"项目不可运行",str(e));return
+        try:self.check_project_identity()
+        except Exception as e:
+            self.start.setEnabled(False);self.one.setEnabled(False)
+            QMessageBox.warning(self,"项目不可运行",str(e));return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
         kind=self.combo.currentData()
         if kind in SPECS and not self.project and kind not in self.specialist_params:
