@@ -95,7 +95,7 @@ class DesktopSmoke(unittest.TestCase):
                 w.job_indices=[1];w.job_kind="fluorescence_mfi";w.single_preview=True;w.complete(out,rows);w.busy(False)
                 self.assertEqual(w.rows[0]["positive_area_px2"],8)
                 self.assertIsNotNone(w.cached_result)
-                self.assertFalse(w.correct.isEnabled())
+                self.assertTrue(w.correct.isEnabled())
                 self.assertTrue(w.review.isEnabled())
                 self.assertTrue(w.export_results.isEnabled())
                 w.list.setCurrentRow(0);self.assertIsNone(w.cached_result)

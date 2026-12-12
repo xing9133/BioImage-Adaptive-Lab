@@ -20,6 +20,9 @@ from extension_dialog import ExtensionDialog
 from specialist_packages import SPECS
 from specialist_parameters import StarterParameters
 from specialist_local import run_local,export_local_summary,export_local_review
+from specialist_measure import SUPPORTED as SPECIALIST_CORRECTIONS
+from specialist_correction_dialog import SpecialistCorrectionDialog
+from specialist_selection import export_review_selected
 from specialist_freeze import freeze_local,get_local,list_local,lock_local,local_lock,run_locked_local
 from physical_scale import validate_scale
 
@@ -377,12 +380,8 @@ class Window(QMainWindow):
     def open_results(self):
         if not self.root:return
         try:
-            if self.result_kind in SPECS:
-                path,_=QFileDialog.getSaveFileName(self,"保存专项候选结果","specialist-results.csv","CSV (*.csv)")
-                if path:export_local_summary(self.root,[self.paths[i] for i in self.result_indices],path);self.status.setText("专项候选汇总已保存："+path)
-                return
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
-            d=ResultSelectionDialog(self.root,sources,self)
+            d=ResultSelectionDialog(self.root,sources,self,specialist=self.result_kind in SPECS)
             if d.exec() and d.saved_path:self.status.setText("视野汇总已保存："+str(d.saved_path))
         except Exception as e:QMessageBox.warning(self,"结果导出",str(e))
 
@@ -392,7 +391,7 @@ class Window(QMainWindow):
         row=self.rows[self.result_indices.index(i)]
         folder=row["folder"]
         try:
-            versions=[] if self.result_kind in SPECS else list_revisions(self.root,folder)
+            versions=list_revisions(self.root,folder)
             revision=None
             if versions:
                 options=["仅自动分析结果"]+[v["created"]+" · "+v["id"][-8:] for v in versions]
@@ -404,21 +403,21 @@ class Window(QMainWindow):
             if QMessageBox.question(self,"确认本地导出","复核包包含原始图片字节、Mask、源码、数据及可选人工审核记录。原图可能包含显微镜元数据。软件不会自动上传；请在发送给第三方前检查隐私。是否继续？")!=QMessageBox.Yes:return
             path,_=QFileDialog.getSaveFileName(self,"保存ChatGPT复核包","BioImage-review.zip","ZIP (*.zip)")
             if not path:return
-            out=export_local_review(self.paths[i],self.root,folder,path,question) if self.result_kind in SPECS else export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
+            out=export_review_selected(self.paths[i],self.root,folder,path,question,revision) if self.result_kind in SPECS else export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
             self.status.setText("复核包已保存："+str(out)+" · 请自行上传到ChatGPT")
         except Exception as e:QMessageBox.warning(self,"复核包导出",str(e))
 
     def can_correct(self):
         i=self.list.currentRow()
         if not self.root or i not in self.result_indices or self.cached_result is None:return False
-        if self.result_kind in ("migration","invasion"):return True
+        if self.result_kind in ("migration","invasion") or self.result_kind in SPECIALIST_CORRECTIONS:return True
         return self.result_kind=="nc" and (self.root/self.rows[self.result_indices.index(i)]["folder"]/"instances.npz").is_file()
 
     def open_correction(self):
         i=self.list.currentRow()
         if not self.can_correct():return
         try:
-            cls=NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
+            cls=SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
             d=cls(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
             if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))

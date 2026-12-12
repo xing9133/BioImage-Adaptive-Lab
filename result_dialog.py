@@ -3,11 +3,12 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QTableWidg
                                QHeaderView,QPushButton,QFileDialog,QMessageBox)
 from review_bundle import list_revisions,read_rows
 from result_selection import export_summary
+from specialist_selection import export_selected
 
 class ResultSelectionDialog(QDialog):
-    def __init__(self,run,source_by_folder,parent=None):
+    def __init__(self,run,source_by_folder,parent=None,specialist=False):
         super().__init__(parent)
-        self.run=Path(run);self.sources=source_by_folder;self.rows=read_rows(self.run/"summary.csv");self.saved_path=None
+        self.specialist=specialist;self.run=Path(run);self.sources=source_by_folder;self.rows=read_rows(self.run/"summary.csv");self.saved_path=None
         self.setWindowTitle("批量结果版本管理");self.resize(900,550)
         layout=QVBoxLayout(self);layout.setContentsMargins(18,18,18,18)
         heading=QLabel("选择最终导出的视野版本");heading.setObjectName("heading");layout.addWidget(heading)
@@ -33,5 +34,5 @@ class ResultSelectionDialog(QDialog):
         if not path:return
         try:
             selection={r["folder"]:c.currentData() for r,c in zip(self.rows,self.combos)}
-            self.saved_path=export_summary(self.run,self.sources,selection,path);self.accept()
+            self.saved_path=(export_selected if self.specialist else export_summary)(self.run,self.sources,selection,path);self.accept()
         except Exception as e:QMessageBox.warning(self,"无法导出",str(e))
