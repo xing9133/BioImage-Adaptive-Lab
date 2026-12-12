@@ -44,5 +44,13 @@ def main():
         assert rows[0]["metric_area"]==16 and rows[0]["mask_sha256"]==sha(result/"001/mask.png")
         assert not registry.list()
         print("External package import, isolated execution, output integrity and no promotion: passed")
+        from external_freeze import freeze_external,lock_external,run_frozen_external
+        fid=freeze_external(registry,report["id"],result/"trial.json","Synthetic workflow only")
+        project=root/"project";lock_external(registry,fid,project)
+        out,again=run_frozen_external(registry,project,[path])
+        assert again[0]["metric_area"]==16
+        assert json.loads((out/"trial.json").read_text(encoding="utf-8"))["freeze_id"]==fid
+        assert not registry.list()
+        print("External freeze and locked container reuse: passed")
 
 if __name__=="__main__":main()

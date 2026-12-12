@@ -189,6 +189,7 @@ class Registry:
 
     def lock_project(self, project, kind, pid=None):
         project = Path(project).resolve()
+        if (project/"external-lock.json").exists():raise ValueError("目录已被外部算法占用")
         pid = pid or self.active(kind)
         row = self.get(pid)
         if row["kind"] != kind or not row["trusted"] or not row["frozen"]:

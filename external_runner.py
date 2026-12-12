@@ -79,17 +79,18 @@ def execute(prefix,image,payload,timeout=90):
             except subprocess.SubprocessError as e:raise RuntimeError("无法确认容器清理："+name) from e
         for t in threads:t.join(timeout=1)
 
-def run_external(registry,pid,paths,dest,params,note,progress=lambda *args:None):
+def run_external(registry,pid,paths,dest,params,note,progress=lambda *args:None,required_image=None,freeze_id=None):
     if not note.strip():raise ValueError("需要人工源码审核意见")
     report,source=get_external(registry,pid)
     # Static warnings cannot be treated as a safety proof. Reject flagged code for this first backend.
     if report["flags"]:raise ValueError("源码存在静态风险提示；本版不允许运行")
     prefix,image=backend()
+    if required_image is not None and image!=required_image:raise ValueError("当前镜像与冻结镜像不同；拒绝自动替换")
     paths=[Path(p) for p in paths]
     if not paths:raise ValueError("未选择图片")
     root=Path(dest)/("external-trial-"+uuid.uuid4().hex);root.mkdir(parents=True,exist_ok=False)
     meta=dict(schema=1,package_id=pid,runner_image_id=image,params=params,review_note=note,created=stamp(),
-              status="INCOMPLETE",accuracy_certified=False,security_certified=False,manifest=report["manifest"],expected_fields=len(paths))
+              status="INCOMPLETE",accuracy_certified=False,security_certified=False,manifest=report["manifest"],expected_fields=len(paths),freeze_id=freeze_id)
     (root/"trial.json").write_bytes(canonical(meta))
     rows=[]
     for i,path in enumerate(paths,1):
