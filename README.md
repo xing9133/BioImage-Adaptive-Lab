@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.6.3-dev
+科研图像自适应定量工作站 · Stage 5 / v0.6.4-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -80,3 +80,4 @@ Stage 6.1：五类实验导航、紧凑文件操作、可折叠高级工具与�
 Stage 6.2：高级工具按需加载，原图显示复用、Mask LUT、流式哈希及表格批量更新。
 IHC核识别独立研发候选与公开开发集对照；默认计算及冻结版本不变。
 新增主工作台自定义分析需求入口：指标ID及单位覆盖查询、可选样例协作包、人工上传ChatGPT及外部算法审核复用。
+自定义冻结算法可从主工作台打开锁定项目、预览、批量运行、导出及复核；仍需相同本地Docker镜像。

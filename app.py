@@ -16,6 +16,7 @@ from workspace_preview import rgb8,sha,file_signature
 SPECIALIST_CORRECTIONS={'fluorescence_mfi','filipin','ihc_dab_area','mitochondria_network','microglia_morphology'}
 CHANNEL_CORRECTIONS={'tandem_lc3','tissue_dual'}
 INSTANCE_CORRECTIONS={'bodipy_droplets','ihc_nuclear'}
+EXTERNAL_KIND='__external_frozen__'
 
 ALGORITHM_GROUPS={
     "细胞功能":("migration","invasion"),
@@ -55,7 +56,13 @@ class Worker(QThread):
     def run(self):
         try:
             callback=lambda i,n,r:self.progress.emit(i,n,r)
-            if self.project and self.kind in SPECS:
+            if self.kind==EXTERNAL_KIND:
+                from external_freeze import run_frozen_external
+                from external_workspace import workspace_rows
+                if not self.project:raise ValueError('自定义冻结算法需要锁定项目')
+                root,rows=run_frozen_external(self.registry,self.project,self.files,callback)
+                rows=workspace_rows(rows)
+            elif self.project and self.kind in SPECS:
                 from specialist_freeze import run_locked_local
                 root,rows=run_locked_local(self.registry,self.project,self.files,callback)
             elif self.project:
@@ -155,7 +162,7 @@ class Window(QMainWindow):
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
         self.registry=Registry()
-        self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None
+        self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None;self.external_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
         self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
         central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(16,12,16,12); main.setSpacing(8)
@@ -189,6 +196,7 @@ class Window(QMainWindow):
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.category.currentIndexChanged.connect(self.filter_algorithms)
         self.custom_request_button=QPushButton("没有合适算法？自定义需求");self.custom_request_button.clicked.connect(self.open_custom_request);ll.addWidget(self.custom_request_button)
+        self.external_button=QPushButton("使用已冻结自定义算法");self.external_button.clicked.connect(self.choose_external);ll.addWidget(self.external_button)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
         calibration=QHBoxLayout();ll.addLayout(calibration)
         self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);calibration.addWidget(self.param_button)
@@ -305,12 +313,47 @@ class Window(QMainWindow):
         if QMessageBox.question(self,"确认适用条件",SPECS[kind]["scope"]+"\n确认图像通道、尺度、染色与校准条件相符？\n"+record["note"])!=QMessageBox.Yes:return None
         return record
 
+    def remove_external_entry(self):
+        self.external_frozen=None
+        idx=self.combo.findData(EXTERNAL_KIND)
+        if idx>=0:
+            self.combo.blockSignals(True);self.combo.removeItem(idx);self.combo.blockSignals(False)
+    def enter_external_project(self,folder,keep_images=False):
+        from external_workspace import project_record
+        record=project_record(self.registry,folder)
+        if keep_images:self.clear_results()
+        else:self.reset()
+        self.remove_external_entry();self.local_frozen=None;self.project=Path(folder);self.external_frozen=record
+        self.combo.blockSignals(True)
+        self.combo.addItem(record["manifest"]["name"]+" · 自定义冻结",EXTERNAL_KIND)
+        self.combo.setCurrentIndex(self.combo.findData(EXTERNAL_KIND));self.combo.blockSignals(False)
+        self.combo.setEnabled(False);self.info()
+        self.project_status.setText("自定义已锁定 · "+self.project.name+" · "+record["freeze_id"][:12])
+        self.start.setText("批量分析 · 隔离冻结版本")
+    def choose_external(self):
+        if self.project:
+            QMessageBox.information(self,"项目已锁定","请先退出当前项目，再选择自定义冻结算法。");return
+        try:
+            from external_freeze import list_frozen,lock_external
+            records=list_frozen(self.registry)
+            if not records:
+                QMessageBox.information(self,"暂无自定义冻结算法","先通过自定义需求或外部源码审核入口导入候选、试运行并审核冻结。");return
+            labels=[r["manifest"]["name"]+" · "+r["manifest"]["version"]+" · "+r["freeze_id"] for r in records]
+            label,ok=QInputDialog.getItem(self,"自定义冻结算法","选择已审核版本（需要本地Docker）",labels,0,False)
+            if not ok:return
+            record=records[labels.index(label)]
+            if QMessageBox.question(self,"确认实验条件",record["manifest"]["scope"]+"\n固定参数："+json.dumps(record["params"],ensure_ascii=False)+"\n确认适用且同意隔离运行？")!=QMessageBox.Yes:return
+            folder=QFileDialog.getExistingDirectory(self,"选择独立实验目录")
+            if not folder:return
+            lock_external(self.registry,record["freeze_id"],folder)
+            self.enter_external_project(folder,True)
+        except Exception as e:QMessageBox.warning(self,"自定义算法",str(e))
     def enter_local_project(self,folder,lock,keep_images=False):
         from specialist_freeze import get_local
         record=get_local(self.registry,lock["freeze_id"])
         if keep_images:self.clear_results()
         else:self.reset()
-        self.project=Path(folder);self.local_frozen=record
+        self.remove_external_entry();self.project=Path(folder);self.local_frozen=record
         self.combo.setCurrentIndex(self.combo.findData(lock["kind"]))
         self.combo.setEnabled(False);self.info()
         self.project_status.setText("专项已锁定 · "+self.project.name+" · "+lock["freeze_id"][:12])
@@ -358,6 +401,8 @@ class Window(QMainWindow):
         if not folder:return
         try:
             folder=Path(folder)
+            if (folder/"external-lock.json").exists():
+                self.enter_external_project(folder);return
             if (folder/"specialist-lock.json").exists():
                 from specialist_freeze import local_lock
                 self.enter_local_project(folder,local_lock(self.registry,folder));return
@@ -365,6 +410,7 @@ class Window(QMainWindow):
                 lock=self.registry.project_lock(folder)
             else:
                 kind=self.combo.currentData()
+                if kind==EXTERNAL_KIND:raise ValueError("请退出当前项目，再使用已冻结自定义算法建立新项目")
                 if kind in SPECS:
                     record=self.select_local_frozen(kind)
                     if not record:return
@@ -374,15 +420,16 @@ class Window(QMainWindow):
                 m=json.loads(self.registry.get(pid)["manifest"])
                 if QMessageBox.question(self,"锁定实验项目","将此目录永久锁定为 "+m["name"]+" · "+m["version"]+"？\n换版本请建立新的重分析目录。")!=QMessageBox.Yes:return
                 lock=self.registry.lock_project(folder,kind,pid)
-            self.reset(); self.project=folder; self.local_frozen=None
+            self.reset();self.remove_external_entry(); self.project=folder; self.local_frozen=None
             self.combo.setCurrentIndex(self.combo.findData(lock["kind"])); self.combo.setEnabled(False); self.info()
             self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
             self.start.setText("批量分析 · 锁定版本")
         except Exception as e: QMessageBox.warning(self,"实验项目",str(e))
     def leave_project(self):
-        self.reset(); self.project=None; self.local_frozen=None; self.combo.setEnabled(True); self.info()
+        self.reset();self.remove_external_entry(); self.project=None; self.local_frozen=None; self.combo.setEnabled(True); self.info()
         self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
     def filter_algorithms(self,*args):
+        if self.project:return
         group=self.category.currentData()
         allowed=set(ALGORITHM_LABELS) if group=="all" else set(ALGORITHM_GROUPS[group])
         if self.combo.currentData() not in allowed:
@@ -398,7 +445,19 @@ class Window(QMainWindow):
         for i in range(self.combo.count()):self.combo.view().setRowHidden(i,self.combo.itemData(i) not in allowed)
     def info(self):
         kind=self.combo.currentData()
+        if kind==EXTERNAL_KIND:
+            r=self.external_frozen;m=r['manifest']
+            self.category.blockSignals(True);self.category.setCurrentIndex(0);self.category.blockSignals(False)
+            for i in range(self.combo.count()):self.combo.view().setRowHidden(i,False)
+            self.scope.setText(m['scope']+'\n冻结版本 '+m['version']+' · Docker隔离 · 必须人工复核')
+            self.scope.setToolTip(json.dumps(r['params'],ensure_ascii=False))
+            self.category.setEnabled(False);self.unlock.setEnabled(True);self.external_button.setEnabled(False)
+            self.param_button.setVisible(False);self.scale_button.setVisible(False);self.match_button.setEnabled(False)
+            self.channel.setEnabled(True);self.one.setEnabled(True);self.start.setEnabled(True)
+            if self.result_kind and self.result_kind!=kind:self.clear_results()
+            return
         self.sync_category(kind)
+        self.external_button.setEnabled(not self.project)
         self.category.setEnabled(not self.project)
         self.unlock.setEnabled(bool(self.project))
         if kind in SPECS:
@@ -452,6 +511,11 @@ class Window(QMainWindow):
         if not self.root:return
         try:
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            if self.result_kind==EXTERNAL_KIND:
+                from external_workspace import export_results
+                path,_=QFileDialog.getSaveFileName(self,"导出冻结自定义结果","external-results.csv","CSV (*.csv)")
+                if path:self.status.setText("已导出："+str(export_results(self.registry,self.project,self.root,sources,path)))
+                return
             from result_dialog import ResultSelectionDialog
             d=ResultSelectionDialog(self.root,sources,self,specialist=self.result_kind in SPECS)
             if d.exec() and d.saved_path:self.status.setText("视野汇总已保存："+str(d.saved_path))
@@ -463,6 +527,17 @@ class Window(QMainWindow):
         row=self.rows[self.result_indices.index(i)]
         folder=row["folder"]
         try:
+            if self.result_kind==EXTERNAL_KIND:
+                from external_workspace import export_review as export_external_review
+                question,ok=QInputDialog.getMultiLineText(self,"AI复核问题","描述误检漏检及待核查指标，不含敏感信息")
+                if not ok:return
+                if QMessageBox.question(self,"确认本地导出","复核包包含原图RGB像素和算法源码；请确认可用于第三方AI。不会自动上传。")!=QMessageBox.Yes:return
+                path,_=QFileDialog.getSaveFileName(self,"保存复核包","external-review.zip","ZIP (*.zip)")
+                if path:
+                    sources={r["folder"]:self.paths[j] for r,j in zip(self.rows,self.result_indices)}
+                    out=export_external_review(self.registry,self.project,self.root,sources,folder,path,question)
+                    self.status.setText("已导出："+str(out))
+                return
             from review_bundle import export_review,list_revisions
             versions=list_revisions(self.root,folder)
             revision=None
@@ -565,12 +640,12 @@ class Window(QMainWindow):
                 if self.cached_original is None:raise ValueError("原图不可用")
                 if row.get("status")!="OK":raise ValueError(row.get("error","分析未完成"))
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
-                if self.result_kind in SPECS:
+                if self.result_kind in SPECS or self.result_kind==EXTERNAL_KIND:
                     if sha(folder/"overlay.png")!=row["overlay_sha256"] or sha(folder/"mask.png")!=row["mask_sha256"]:raise ValueError("专项结果文件已变更")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
         self.correct.setEnabled(self.can_correct() and not (self.worker and self.worker.isRunning()))
-        self.review.setEnabled(self.cached_result is not None and not (self.worker and self.worker.isRunning()))
+        self.review.setEnabled(self.cached_result is not None and not (self.worker and self.worker.isRunning()) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
         self.render_views()
 
     def render_views(self,*args):
@@ -606,16 +681,17 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
         self.unlock.setEnabled(not yes and bool(self.project))
+        self.external_button.setEnabled(not yes and not self.project)
         if self.project:
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
         self.validation_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         self.freeze_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.project and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
-        if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
-        if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root))
+        if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
+        if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
@@ -635,7 +711,7 @@ class Window(QMainWindow):
         self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail)
         self.worker.finished.connect(lambda:self.busy(False)); self.worker.start()
     def complete(self,root,rows):
-        self.root=root; self.rows=rows; self.result_indices=self.job_indices.copy(); self.result_kind=self.job_kind
+        self.root=root; self.rows=rows; self.result_indices=self.job_indices[:len(rows)]; self.result_kind=self.job_kind
         purpose="single_preview" if self.single_preview else "batch"
         try:(root/"run-purpose.json").write_text(json.dumps({"purpose":purpose}),encoding="utf-8")
         except OSError as e:self.status.setText(str(e))
@@ -647,7 +723,7 @@ class Window(QMainWindow):
                 for j,k in enumerate(keys):
                     v=row.get(k); self.table.setItem(i,j,QTableWidgetItem(f"{v:.4f}" if isinstance(v,float) else str(v) if v is not None else "—"))
         finally:self.table.setUpdatesEnabled(True)
-        self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功 · {root}")
+        self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in rows)}/{len(self.job_indices)} 成功 · {root}")
         self.cached_index=-1; self.preview(self.list.currentRow())
     def fail(self,msg):
         self.status.setText(msg); QMessageBox.warning(self,"运行失败",msg)
