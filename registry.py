@@ -214,14 +214,24 @@ class Registry:
     def run_project(self, project, paths, progress=lambda *args:None):
         project = Path(project).resolve()
         lock = self.project_lock(project)
+        dest = project / "runs" / uuid.uuid4().hex
+        return self._run_snapshot(lock,paths,dest,progress)
+
+    def run_trial(self,pid,paths,destination,progress=lambda *args:None):
+        row=self.get(pid)
+        if not row["trusted"]:raise ValueError("外部代码仍处于隔离区")
+        lock={"schema":1,"kind":row["kind"],"package_id":pid,"created":stamp(),"purpose":"candidate_trial"}
+        return self._run_snapshot(lock,paths,Path(destination)/uuid.uuid4().hex,progress)
+
+    def _run_snapshot(self,lock,paths,dest,progress):
         row = self.get(lock["package_id"])
+        if not row["trusted"]:raise ValueError("算法未获执行许可")
         pid,m,contents = inspect_bundle(row["archive"])
         if m["environment"] != environment():
             raise ValueError("当前Python/依赖/平台与冻结环境不一致；请恢复原环境后再运行")
         paths = [Path(p).resolve(strict=True) for p in paths]
         if not paths:
             raise ValueError("未选择图像")
-        dest = project / "runs" / uuid.uuid4().hex
         dest.mkdir(parents=True, exist_ok=False)
         (dest / "algorithm-lock.json").write_bytes(canonical(lock))
         (dest / "manifest.json").write_bytes(canonical(m))
