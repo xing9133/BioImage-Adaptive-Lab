@@ -92,8 +92,12 @@ class LibraryDialog(QDialog):
                          ("人工确认并冻结",self.freeze),("设为新项目默认",self.activate)]:
             button=QPushButton(label); button.clicked.connect(fn); line.addWidget(button)
         external=QPushButton("外部专项源码审核");external.clicked.connect(self.open_external);layout.addWidget(external)
+        local=QPushButton("本地专项冻结记录");local.clicked.connect(self.open_local_freezes);layout.addWidget(local)
         close=QPushButton("完成"); close.clicked.connect(self.accept); layout.addWidget(close)
         self.refresh()
+    def open_local_freezes(self):
+        from local_freeze_dialog import LocalFreezeDialog
+        LocalFreezeDialog(self.registry,self).exec()
     def open_external(self):
         from extension_dialog import ExtensionDialog
         ExtensionDialog(self.registry,self).exec()
