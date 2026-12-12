@@ -1,26 +1,39 @@
-"""Source-only review dialog; deliberately no run or approve button."""
+"""External source review and opt-in container trial; never host execution."""
 import json
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QPlainTextEdit,
                                QFileDialog,QInputDialog,QMessageBox,QSplitter,QWidget)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt,QThread,Signal
+from pathlib import Path
+from external_runner import run_external
+from external_protocol import parse_json
 from extension_review import import_external,list_external,get_external,export_audit
+
+class ExternalWorker(QThread):
+    done=Signal(object);failed=Signal(str);progress=Signal(int,int)
+    def __init__(self,registry,pid,paths,dest,params,note,parent=None):
+        super().__init__(parent);self.args=(registry,pid,paths,dest,params,note)
+    def run(self):
+        try:self.done.emit(run_external(*self.args,progress=lambda i,n,r:self.progress.emit(i,n)))
+        except Exception as e:self.failed.emit(str(e))
 
 class ExtensionDialog(QDialog):
     def __init__(self,registry,parent=None):
-        super().__init__(parent);self.registry=registry
+        super().__init__(parent);self.registry=registry;self.worker=None
         self.setWindowTitle("外部算法 · 源码隔离审核");self.resize(1000,700)
         layout=QVBoxLayout(self);layout.setContentsMargins(18,18,18,18)
         title=QLabel("外部专项算法包");title.setObjectName("heading");layout.addWidget(title)
-        hint=QLabel("可接收全新实验类型的Python源码。仅检查、隔离和导出审核意见，不执行。静态检查无警告不等于安全。")
+        hint=QLabel("可接收全新实验类型的Python源码。默认隔离；可选本地Docker试运行。静态检查无警告不等于安全，试运行不授予冻结权限。")
         hint.setWordWrap(True);layout.addWidget(hint)
         line=QHBoxLayout();layout.addLayout(line)
         self.combo=QComboBox();line.addWidget(self.combo,1);self.combo.currentIndexChanged.connect(self.show_source)
-        b=QPushButton("导入专项源码ZIP");b.clicked.connect(self.load);line.addWidget(b)
-        b=QPushButton("导出审核报告");b.clicked.connect(self.audit);line.addWidget(b)
+        b=QPushButton("导入专项源码ZIP");b.clicked.connect(self.load);line.addWidget(b);self.load_button=b
+        b=QPushButton("导出审核报告");b.clicked.connect(self.audit);line.addWidget(b);self.audit_button=b
+        self.trial_button=QPushButton("隔离试运行");self.trial_button.clicked.connect(self.trial);line.addWidget(self.trial_button)
         split=QSplitter(Qt.Horizontal);layout.addWidget(split,1)
         for caption,key in (("源码（只读）","source"),("清单及静态审核提示","report")):
             w=QWidget();l=QVBoxLayout(w);l.addWidget(QLabel(caption));edit=QPlainTextEdit();edit.setReadOnly(True);l.addWidget(edit,1);split.addWidget(w);setattr(self,key,edit)
-        b=QPushButton("关闭");b.clicked.connect(self.accept);layout.addWidget(b)
+        self.status=QLabel("需事先安装本地Docker并构建可信运行镜像。");self.status.setWordWrap(True);layout.addWidget(self.status)
+        b=QPushButton("关闭");b.clicked.connect(self.reject);layout.addWidget(b)
         self.refresh()
     def refresh(self):
         self.combo.blockSignals(True);self.combo.clear()
@@ -49,3 +62,42 @@ class ExtensionDialog(QDialog):
         if path:
             try:export_audit(self.registry,pid,path,note)
             except Exception as e:QMessageBox.warning(self,"审核报告",str(e))
+
+    def trial(self):
+        pid=self.combo.currentData()
+        if not pid or (self.worker and self.worker.isRunning()):return
+        try:
+            report,_=get_external(self.registry,pid)
+            if report["flags"]:raise ValueError("源码存在风险提示，禁止试运行")
+            if QMessageBox.question(self,"隔离试运行","仅通过已安装的本地Docker Linux容器运行；不提供宿主执行回退。容器隔离不是绝对安全保障。请先使用非敏感校准图。继续？")!=QMessageBox.Yes:return
+            note,ok=QInputDialog.getMultiLineText(self,"审核意见","填写源码审核意见及适用条件")
+            if not ok or not note.strip():return
+            raw,ok=QInputDialog.getMultiLineText(self,"算法参数","输入有限数值JSON字典；无参数填{}", "{}")
+            if not ok:return
+            params=parse_json(raw)
+            paths,_=QFileDialog.getOpenFileNames(self,"选择校准图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
+            if not paths:return
+            dest=QFileDialog.getExistingDirectory(self,"选择独立试运行结果目录")
+            if not dest:return
+            self.worker=ExternalWorker(self.registry,pid,paths,dest,params,note,self)
+            self.worker.progress.connect(lambda i,n:self.status.setText(f"隔离试运行：{i}/{n}"))
+            self.worker.done.connect(self.complete)
+            self.worker.failed.connect(self.failed)
+            self.worker.finished.connect(self.finished)
+            for x in (self.combo,self.load_button,self.audit_button,self.trial_button):x.setEnabled(False)
+            self.status.setText("正在执行隔离试运行…");self.worker.start()
+        except Exception as e:QMessageBox.warning(self,"试运行",str(e))
+    def complete(self,result):
+        root,rows=result
+        self.status.setText(f"结果已另存：{root}；成功 {sum(x['status']=='OK' for x in rows)}/{len(rows)}，未冻结。")
+        self.report.setPlainText(json.dumps(rows,ensure_ascii=False,indent=2))
+    def failed(self,msg):
+        self.status.setText("试运行失败："+msg);QMessageBox.warning(self,"试运行失败",msg)
+    def finished(self):
+        for x in (self.combo,self.load_button,self.audit_button,self.trial_button):x.setEnabled(True)
+    def reject(self):
+        if self.worker and self.worker.isRunning():return
+        super().reject()
+    def closeEvent(self,event):
+        if self.worker and self.worker.isRunning():event.ignore()
+        else:super().closeEvent(event)
