@@ -88,7 +88,7 @@ class DesktopSmoke(unittest.TestCase):
                 x[4:6,4:6,1]=100;Image.fromarray(x).save(b)
                 self.assertGreaterEqual(w.combo.count(),len(SPECS)+4)
                 w.combo.setCurrentIndex(w.combo.findData("fluorescence_mfi"))
-                self.assertFalse(w.project_button.isEnabled())
+                self.assertTrue(w.project_button.isEnabled())
                 w.specialist_params["fluorescence_mfi"]=dict(channel=1,threshold=50,background=0)
                 w.paths=[a,b];w.list.addItems([a.name,b.name]);w.list.setCurrentRow(1)
                 out,rows=run_local("fluorescence_mfi",[b],root/"preview",w.specialist_params["fluorescence_mfi"])
@@ -104,6 +104,31 @@ class DesktopSmoke(unittest.TestCase):
                 self.assertEqual([r["positive_area_px2"] for r in w.rows],[4,8])
                 w.combo.setCurrentIndex(w.combo.findData("nc"))
                 self.assertIsNone(w.root);self.assertTrue(w.project_button.isEnabled())
+            finally:w.close()
+
+
+    def test_specialist_locked_project_restart(self):
+        import numpy as np
+        from PIL import Image
+        from specialist_local import run_local
+        from specialist_freeze import freeze_local,lock_local
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);r=Registry(root/"registry");p=root/"field.png"
+            Image.fromarray(np.zeros((16,16,3),np.uint8)).save(p)
+            out,_=run_local("fluorescence_mfi",[p],root/"cal",dict(channel=1,threshold=50,background=0),scale=dict(um_per_px=.5,evidence="Synthetic"))
+            fid=freeze_local(r,out,"Synthetic test")
+            project=root/"project";lock_local(r,fid,project)
+            with patch("app.Registry",return_value=Registry(root/"registry")):w=Window()
+            try:
+                with patch("app.QFileDialog.getExistingDirectory",return_value=str(project)):w.choose_project()
+                self.assertEqual(w.local_frozen["freeze_id"],fid)
+                self.assertEqual(w.combo.currentData(),"fluorescence_mfi")
+                self.assertFalse(w.param_button.isEnabled())
+                self.assertFalse(w.scale_button.isEnabled())
+                self.assertIn("0.5",w.scope.text())
+                w.leave_project()
+                self.assertIsNone(w.local_frozen)
+                self.assertTrue(w.param_button.isEnabled())
             finally:w.close()
 
 if __name__=="__main__":unittest.main()

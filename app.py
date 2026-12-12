@@ -20,6 +20,8 @@ from extension_dialog import ExtensionDialog
 from specialist_packages import SPECS
 from specialist_parameters import StarterParameters
 from specialist_local import run_local,export_local_summary,export_local_review
+from specialist_freeze import freeze_local,get_local,list_local,lock_local,local_lock,run_locked_local
+from physical_scale import validate_scale
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -37,15 +39,17 @@ QProgressBar::chunk { background:#167c83; border-radius:5px; }
 """
 class Worker(QThread):
     progress=Signal(int,int,object); done=Signal(object,object); failed=Signal(str)
-    def __init__(self,kind,files,dest,project=None,registry=None,params=None):
-        super().__init__(); self.kind=kind; self.files=files; self.dest=dest; self.project=project; self.registry=registry; self.params=params
+    def __init__(self,kind,files,dest,project=None,registry=None,params=None,scale=None):
+        super().__init__(); self.kind=kind; self.files=files; self.dest=dest; self.project=project; self.registry=registry; self.params=params; self.scale=scale
     def run(self):
         try:
             callback=lambda i,n,r:self.progress.emit(i,n,r)
-            if self.project:
+            if self.project and self.kind in SPECS:
+                root,rows=run_locked_local(self.registry,self.project,self.files,callback)
+            elif self.project:
                 root,rows=self.registry.run_project(self.project,self.files,callback)
             elif self.kind in SPECS:
-                root,rows=run_local(self.kind,self.files,self.dest,self.params,callback)
+                root,rows=run_local(self.kind,self.files,self.dest,self.params,callback,scale=self.scale)
             else:
                 root,rows=run_batch(self.kind,self.files,self.dest,callback)
             self.done.emit(root,rows)
@@ -130,7 +134,7 @@ class Window(QMainWindow):
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
         self.registry=Registry()
-        self.specialist_params={}
+        self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
         central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(24,18,24,18); main.setSpacing(12)
         title=QLabel("BioImage Adaptive Lab"); title.setObjectName("heading"); main.addWidget(title)
@@ -155,6 +159,7 @@ class Window(QMainWindow):
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
         self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);ll.addWidget(self.param_button)
+        self.scale_button=QPushButton("物理尺度校准");self.scale_button.clicked.connect(self.calibrate_scale);ll.addWidget(self.scale_button)
         self.one=QPushButton("预分析当前图片"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
         self.start=QPushButton("批量分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
         self.bar=QProgressBar(); self.bar.setRange(0,100); ll.addWidget(self.bar)
@@ -190,6 +195,7 @@ class Window(QMainWindow):
         self.review.clicked.connect(self.open_review);result_header.addWidget(self.review)
         self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
         self.export_results.clicked.connect(self.open_results);result_header.addWidget(self.export_results)
+        self.freeze_button=QPushButton("审核冻结");self.freeze_button.setEnabled(False);self.freeze_button.clicked.connect(self.freeze_specialist);result_header.addWidget(self.freeze_button)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
@@ -199,7 +205,7 @@ class Window(QMainWindow):
         LibraryDialog(self.registry,self).exec()
     def calibrate_specialist(self):
         kind=self.combo.currentData()
-        if kind not in SPECS:return False
+        if kind not in SPECS or self.project:return False
         d=StarterParameters(kind,self)
         if kind in self.specialist_params:
             for key,value in self.specialist_params[kind].items():
@@ -210,6 +216,56 @@ class Window(QMainWindow):
         if self.specialist_params.get(kind)!=d.result_params:self.clear_results()
         self.specialist_params[kind]=dict(d.result_params);self.info();return True
 
+    def calibrate_scale(self):
+        kind=self.combo.currentData()
+        if kind not in SPECS or self.project:return
+        current=self.specialist_scales.get(kind)
+        options=["使用显微镜标定的等方像素尺度","仅保留像素单位"]
+        option,ok=QInputDialog.getItem(self,"物理尺度校准","同批图像必须具有一致的原始像素尺寸。",options,0,False)
+        if not ok:return
+        if option==options[1]:scale=None
+        else:
+            value,ok=QInputDialog.getDouble(self,"像素尺度","µm / px（不可仅根据放大倍数推算）",current["um_per_px"] if current else .1,.000001,1000,6)
+            if not ok:return
+            evidence,ok=QInputDialog.getMultiLineText(self,"标定来源","记录显微镜像素尺寸、标尺标定或原始元数据依据",current["evidence"] if current else "")
+            if not ok:return
+            try:scale=validate_scale(dict(um_per_px=value,evidence=evidence))
+            except ValueError as e:QMessageBox.warning(self,"尺度校准",str(e));return
+        if scale!=current:self.clear_results()
+        self.specialist_scales[kind]=scale;self.info()
+
+    def freeze_specialist(self):
+        if not self.root or self.result_kind not in SPECS or self.project or self.single_preview:return
+        if not self.rows or any(r["status"]!="OK" for r in self.rows):return
+        try:
+            note,ok=QInputDialog.getMultiLineText(self,"审核后冻结","请记录盲法校准、人工参考标注、适用条件和局限。冻结仅锁定技术版本，不证明生物学准确性。")
+            if not ok:return
+            fid=freeze_local(self.registry,self.root,note)
+            self.status.setText("已冻结专项版本："+fid[:12]+"；可通过匹配冻结算法选择并锁定实验项目。")
+        except Exception as e:QMessageBox.warning(self,"冻结专项",str(e))
+
+    def select_local_frozen(self,kind):
+        records=list_local(self.registry,kind)
+        items=[r for r in records if r["compatible"]]
+        if not items:
+            raise ValueError("没有与当前安装及环境兼容的冻结版本；请先完整校准并审核冻结。历史记录数："+str(len(records)))
+        names=[r["identity"]["version"]+" · "+r["freeze_id"][:12]+(" · "+str(r["physical_scale"]["um_per_px"])+" µm/px" if r["physical_scale"] else " · 像素单位") for r in items]
+        label,ok=QInputDialog.getItem(self,"匹配专项冻结算法","仅按安装版本和实验类型匹配，不按准确率排序。",names,0,False)
+        if not ok:return None
+        record=items[names.index(label)]
+        if QMessageBox.question(self,"确认适用条件",SPECS[kind]["scope"]+"\n确认图像通道、尺度、染色与校准条件相符？\n"+record["note"])!=QMessageBox.Yes:return None
+        return record
+
+    def enter_local_project(self,folder,lock,keep_images=False):
+        record=get_local(self.registry,lock["freeze_id"])
+        if keep_images:self.clear_results()
+        else:self.reset()
+        self.project=Path(folder);self.local_frozen=record
+        self.combo.setCurrentIndex(self.combo.findData(lock["kind"]))
+        self.combo.setEnabled(False);self.info()
+        self.project_status.setText("专项已锁定 · "+self.project.name+" · "+lock["freeze_id"][:12])
+        self.start.setText("批量分析 · 锁定版本")
+
     def match_project(self):
         if self.project:
             QMessageBox.information(self,"已锁定","当前项目已锁定，不能自动替换算法。");return
@@ -217,7 +273,15 @@ class Window(QMainWindow):
             QMessageBox.information(self,"匹配算法","请先导入图片。");return
         kind=self.combo.currentData()
         if kind in SPECS:
-            QMessageBox.information(self,"专项候选","当前本地专项为候选预览；冻结外部版本请在算法中心复用。");return
+            try:
+                record=self.select_local_frozen(kind)
+                if not record:return
+                folder=QFileDialog.getExistingDirectory(self,"选择独立专项实验目录")
+                if not folder:return
+                lock=lock_local(self.registry,record["freeze_id"],folder)
+                self.enter_local_project(folder,lock,True)
+            except Exception as e:QMessageBox.warning(self,"匹配专项",str(e))
+            return
         if QMessageBox.question(self,"确认适用条件",PROTOCOLS[kind]+"\n确认以上实验及成像条件一致？软件不能自动判断生物学通道含义。")!=QMessageBox.Yes:return
         try:
             result=match_frozen(self.registry,kind,self.paths,True)
@@ -242,22 +306,27 @@ class Window(QMainWindow):
         if not folder:return
         try:
             folder=Path(folder)
+            if (folder/"specialist-lock.json").exists():
+                self.enter_local_project(folder,local_lock(self.registry,folder));return
             if (folder/"algorithm-lock.json").exists():
                 lock=self.registry.project_lock(folder)
             else:
                 kind=self.combo.currentData()
-                if kind in SPECS:raise ValueError("专项本地候选尚未接入项目冻结；请使用外部冻结版本入口")
+                if kind in SPECS:
+                    record=self.select_local_frozen(kind)
+                    if not record:return
+                    self.enter_local_project(folder,lock_local(self.registry,record["freeze_id"],folder));return
                 pid=self.registry.active(kind)
                 m=json.loads(self.registry.get(pid)["manifest"])
                 if QMessageBox.question(self,"锁定实验项目","将此目录永久锁定为 "+m["name"]+" · "+m["version"]+"？\n换版本请建立新的重分析目录。")!=QMessageBox.Yes:return
                 lock=self.registry.lock_project(folder,kind,pid)
-            self.reset(); self.project=folder
+            self.reset(); self.project=folder; self.local_frozen=None
             self.combo.setCurrentIndex(self.combo.findData(lock["kind"])); self.combo.setEnabled(False); self.info()
             self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
             self.start.setText("批量分析 · 锁定版本")
         except Exception as e: QMessageBox.warning(self,"实验项目",str(e))
     def leave_project(self):
-        self.reset(); self.project=None; self.combo.setEnabled(True); self.info()
+        self.reset(); self.project=None; self.local_frozen=None; self.combo.setEnabled(True); self.info()
         self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
     def info(self):
         kind=self.combo.currentData()
@@ -273,15 +342,18 @@ class Window(QMainWindow):
                 "mitochondria_network":"二维骨架及连通区域；非真实线粒体计数。",
                 "microglia_morphology":"完整单细胞裁图；骨架包含胞体。",
                 "tissue_cell_dual":"DAPI核种子候选ROI；独立细胞标注待验证。"}
-            self.scope.setText(scope_cn[kind]+"\n"+("本次会话参数已设置 · 未冻结" if kind in self.specialist_params else "首次使用须校准参数"))
+            scale=self.local_frozen["physical_scale"] if self.local_frozen else self.specialist_scales.get(kind)
+            state="版本与参数已锁定" if self.local_frozen else ("本次会话参数已设置 · 未冻结" if kind in self.specialist_params else "首次使用须校准参数")
+            self.scope.setText(scope_cn[kind]+"\n"+state+" · "+(str(scale["um_per_px"])+" µm/px" if scale else "像素单位"))
             self.scope.setToolTip(SPECS[kind]["scope"])
-            self.match_button.setEnabled(False)
-            self.project_button.setEnabled(False)
-            self.param_button.setVisible(True)
+            self.match_button.setEnabled(not self.project)
+            self.project_button.setEnabled(True)
+            self.param_button.setVisible(True);self.param_button.setEnabled(not self.project)
+            self.scale_button.setVisible(True);self.scale_button.setEnabled(not self.project)
             self.channel.setEnabled(True)
             if self.result_kind and self.result_kind!=kind:self.clear_results()
             return
-        self.param_button.setVisible(False)
+        self.param_button.setVisible(False);self.scale_button.setVisible(False)
         self.scope.setToolTip("")
         self.match_button.setEnabled(not self.project)
         self.project_button.setEnabled(True)
@@ -355,6 +427,7 @@ class Window(QMainWindow):
         if hasattr(self,"correct"):self.correct.setEnabled(False)
         if hasattr(self,"review"):self.review.setEnabled(False)
         if hasattr(self,"export_results"):self.export_results.setEnabled(False)
+        if hasattr(self,"freeze_button"):self.freeze_button.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
         if hasattr(self,"views"): self.render_views()
@@ -424,10 +497,11 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
-        if self.combo.currentData() in SPECS:
-            self.match_button.setEnabled(False);self.project_button.setEnabled(False)
+        if self.project:
+            self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
+        self.freeze_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.project and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None)
         if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root))
@@ -435,7 +509,7 @@ class Window(QMainWindow):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
         kind=self.combo.currentData()
-        if kind in SPECS and kind not in self.specialist_params:
+        if kind in SPECS and not self.project and kind not in self.specialist_params:
             if not self.calibrate_specialist():return
         dest=self.project or QFileDialog.getExistingDirectory(self,"选择候选预览结果保存目录")
         if not dest:return
@@ -445,7 +519,7 @@ class Window(QMainWindow):
         self.job_kind=self.combo.currentData(); self.single_preview=single
         self.clear_results(); self.preview(i)
         self.busy(True); self.bar.setValue(0); self.status.setText("正在执行统一算法…")
-        self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry,dict(self.specialist_params[self.job_kind]) if self.job_kind in SPECS else None)
+        self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry,dict(self.specialist_params[self.job_kind]) if self.job_kind in SPECS and not self.project else None,self.specialist_scales.get(self.job_kind))
         self.worker.progress.connect(lambda i,n,r:(self.bar.setValue(int(i/n*100)),self.status.setText(f"{i}/{n}  {r['status']}")))
         self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail)
         self.worker.finished.connect(lambda:self.busy(False)); self.worker.start()
