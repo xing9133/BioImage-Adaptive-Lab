@@ -30,4 +30,4 @@ All are candidates; reproducibility is not accuracy validation. No original expe
 Research use only; not clinically validated.
 
 ## 本地算法库与冻结版本
-详见 [算法库与项目锁定](docs/algorithm-library.md)。外部 ZIP 仅进入隔离区，不会自动执行。命令行运行锁定实验已实现；图形界面接入及实际 Windows 验收待完成。
+详见 [算法库与项目锁定](docs/algorithm-library.md)。外部 ZIP 仅进入隔离区，不会自动执行。命令行及桌面入口已接入；实际 Windows 验收待完成。

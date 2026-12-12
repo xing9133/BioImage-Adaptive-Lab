@@ -25,4 +25,4 @@ python registry.py export PACKAGE_ID nc-package.zip
 python registry.py import nc-package.zip
 ```
 
-用户可继续使用原图像工作台进行候选算法预览；项目锁定执行模式与算法中心的 GUI 对接为后续工作。
+桌面界面顶部提供算法中心、打开 / 锁定实验项目和返回候选预览三个入口。先登记内置算法，人工审核并冻结，设为新项目默认，再选择独立实验目录。外部 ZIP 只登记在隔离区。当前桌面代码尚待实际运行验收。
