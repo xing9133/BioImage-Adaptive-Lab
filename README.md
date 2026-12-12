@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.5.0-dev
+科研图像自适应定量工作站 · Stage 5 / v0.5.1-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -63,3 +63,5 @@ Research use only; not clinically validated.
 [Stage 4历史真实图像回归记录](docs/stage4-regression.md)。外部算法项目锁定及复用桌面入口已接入，需实际Docker Desktop验收。
 ## Stage 5 专项候选包
 [IHC核阳性率、IHC DAB面积、BODIPY脂滴](docs/specialist-starters.md)：提供源码及ZIP生成器，固定校准阈值，仍需真实图像验证。
+
+新增通用荧光MFI、Filipin及组织双标区域关联候选包。仅测RGB8图像，固定背景及阳性阈值；双标像素重叠不是细胞双阳性率。

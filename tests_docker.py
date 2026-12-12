@@ -96,6 +96,31 @@ def specialist_trials():
             print(kind+": real container synthetic fixture passed")
         assert not registry.list()
 
+
+def fluorescence_trials():
+    import tempfile
+    from pathlib import Path
+    from PIL import Image
+    from registry import Registry
+    from specialist_packages import build
+    from extension_review import import_external
+    from external_runner import run_external
+    with tempfile.TemporaryDirectory() as t:
+        root=Path(t);reg=Registry(root/"db")
+        a=np.zeros((8,8,3),np.uint8);a[1:5,1:5,1]=100;a[3:5,3:7,0]=80;a[:2,:,2]=60
+        p=root/"field.png";Image.fromarray(a).save(p)
+        for kind,params,key,value in (
+            ("fluorescence_mfi",dict(channel=1,threshold=50,background=0),"metric_positive_area_px2",16),
+            ("filipin",dict(channel=2,threshold=50,background=0),"metric_positive_area_px2",16),
+            ("tissue_dual",dict(channel_a=1,channel_b=0,threshold_a=50,threshold_b=50,min_area_a=1,min_area_b=1,background_a=0,background_b=10),"metric_overlap_area_px2",4)):
+            pkg=root/(kind+".zip");build(kind,pkg)
+            report=import_external(reg,pkg)
+            _,rows=run_external(reg,report["id"],[p],root/"out",params,"Synthetic fixture only")
+            assert rows[0]["status"]=="OK",rows
+            assert rows[0][key]==value,rows
+            print(kind+": container fixture passed")
+
 if __name__=="__main__":
     main()
     specialist_trials()
+    fluorescence_trials()

@@ -17,7 +17,20 @@ SPECS={
  "ihc_dab_area":dict(name="IHC DAB面积及光密度代理",version="0.1.0-candidate",
     metrics={"tissue_area_px2":"px2","positive_area_px2":"px2","positive_percent_tissue":"% tissue proxy","positive_percent_field":"% field","dab_iod_proxy":"HED proxy*px2","dab_aod_proxy":"HED proxy"},
     scope="H-DAB RGB8, fixed calibrated tissue and DAB thresholds; intensity proxy tissue mask; HED-derived OD proxy not instrument-calibrated IOD; no real-image validation.",
-    params={"dab_threshold":None,"tissue_threshold":None},deps=["numpy","scikit-image"])
+    params={"dab_threshold":None,"tissue_threshold":None},deps=["numpy","scikit-image"]),
+
+ "fluorescence_mfi":dict(name="通用免疫荧光 MFI",version="0.1.0-candidate",
+    metrics={"field_mfi":"8-bit intensity","field_corrected_mfi":"8-bit intensity","field_corrected_integrated":"intensity*px2","positive_area_px2":"px2","positive_area_percent":"% field","positive_mfi":"8-bit intensity","positive_corrected_mfi":"8-bit intensity","positive_corrected_integrated":"intensity*px2","saturation_percent":"% field"},
+    scope="RGB8 fluorescence; explicit target channel; fixed background and positivity threshold; whole-field and positive-region MFI are different denominators; signed correction; no real-image validation.",
+    params={"channel":1,"threshold":None,"background":None},deps=["numpy"]),
+ "filipin":dict(name="Filipin 游离胆固醇相关荧光",version="0.1.0-candidate",
+    metrics={"field_mfi":"8-bit intensity","field_corrected_mfi":"8-bit intensity","field_corrected_integrated":"intensity*px2","positive_area_px2":"px2","positive_area_percent":"% field","positive_mfi":"8-bit intensity","positive_corrected_mfi":"8-bit intensity","positive_corrected_integrated":"intensity*px2","saturation_percent":"% field"},
+    scope="RGB8 Filipin fluorescence; confirm target channel (often blue); fixed background and positivity threshold; no DAPI separation in same channel; signal proxy, not cholesterol concentration; field-level only; no real-image validation.",
+    params={"channel":2,"threshold":None,"background":None},deps=["numpy"]),
+ "tissue_dual":dict(name="组织双标荧光 · 区域关联",version="0.1.0-candidate",
+    metrics={"a_area_px2":"px2","b_area_px2":"px2","overlap_area_px2":"px2","overlap_percent_a":"% A area","overlap_percent_b":"% B area","b_mfi_in_a":"8-bit intensity","b_corrected_mfi_in_a":"8-bit intensity","a_mfi_in_b":"8-bit intensity","a_corrected_mfi_in_b":"8-bit intensity","a_saturation_percent":"% field","b_saturation_percent":"% field"},
+    scope="RGB8 tissue dual labeling, distinct channels A/B; fixed thresholds and backgrounds; region association only, not cell double positivity, molecular interaction or intracellular localization; mask intersection; no real-image validation.",
+    params={"channel_a":1,"channel_b":0,"threshold_a":None,"threshold_b":None,"min_area_a":5,"min_area_b":5,"background_a":None,"background_b":None},deps=["numpy","scikit-image"])
 }
 
 def build(kind,destination):
