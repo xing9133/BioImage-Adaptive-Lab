@@ -7,3 +7,5 @@
 高级工具或自定义需求→Codex协作。官方CLI自行运行codex login，官方保存并复用登录状态；本工具不读取auth.json、keyring或浏览器令牌。显式检查可信本地原生CLI，固定argv login status、无shell、15秒超时、丢弃stdout/stderr；Windows .cmd包装器请手动在终端操作。仅退出码0表示CLI报告已登录，不保证订阅、模型、额度。复制文本需求并手动交给Codex，确认指标后可粘贴完整JSON生成候选ZIP，仍须隔离审核。没有自动codex exec、代理访问本机科研文件或自动登录，后续评估官方沙盒与配置隔离后再实现。测试为模拟状态返回，不是真实账号验收。官方文档 https://learn.chatgpt.com/docs/auth 与 https://learn.chatgpt.com/docs/cli/reference 。
 ## Windows凭据管理
 可选显式保存、读取及删除API Key，使用Win32 CredWriteW/CredReadW/CredDeleteW，CRED_TYPE_GENERIC与CRED_PERSIST_LOCAL_MACHINE（当前用户、本机跨登录会话）。绑定服务类型、完整基础URL及密钥别名；更换URL或别名清空输入，不跨服务自动复用。用户重启后保存的非密钥配置加载，再点读取已保存密钥即可，无需重新输入。非Windows仍用环境变量或临时输入，无明文回退。当前用户权限下的其他程序可能访问凭据；不适合共享账号；删除本地凭据不撤销远端密钥。真实Windows测试使用随机独立目标和非秘密fixture，完成后删除；无登录会话时明确跳过。参考 https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw 。
+## 运行环境助手
+高级工具→运行环境。只读诊断CLI、本地context、Linux容器服务、V1/V2候选镜像以及每个冻结记录的准确镜像ID。状态present仅说明当前存在且未声明卷，不证明安全或算法准确性。拒绝远程Docker端点。提供固定构建命令，用户在可信源码目录手动执行；不安装、不拉取、不自动更新或删除镜像。旧镜像缺失不能依赖重建tag恢复。参见 https://docs.docker.com/desktop/setup/install/windows-install/ 与 https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/ 。

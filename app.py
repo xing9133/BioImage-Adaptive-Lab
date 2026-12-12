@@ -180,6 +180,7 @@ class Window(QMainWindow):
         self.ai_service_button=QPushButton("AI服务配置");self.ai_service_button.clicked.connect(self.open_ai_service);advanced.addWidget(self.ai_service_button)
         self.ai_vision_button=QPushButton("当前图像AI复核");self.ai_vision_button.clicked.connect(self.open_ai_vision);advanced.addWidget(self.ai_vision_button)
         self.codex_button=QPushButton("Codex协作");self.codex_button.clicked.connect(self.open_codex);advanced.addWidget(self.codex_button)
+        self.runtime_button=QPushButton("运行环境");self.runtime_button.clicked.connect(self.open_runtime);advanced.addWidget(self.runtime_button)
         advanced.addStretch(1);self.advanced_panel.hide();self.advanced_toggle.toggled.connect(self.advanced_panel.setVisible)
         split=QSplitter(Qt.Horizontal); main.addWidget(split,1)
         left=QFrame(); left.setObjectName("card"); ll=QVBoxLayout(left); ll.setContentsMargins(16,16,16,16)
@@ -246,6 +247,9 @@ class Window(QMainWindow):
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center);split.setStretchFactor(0,0);split.setStretchFactor(1,1);split.setSizes([300,920]); self.info()
+    def open_runtime(self):
+        from runtime_dialog import RuntimeDialog
+        RuntimeDialog(self.registry,self).exec()
     def open_codex(self):
         from codex_handoff_dialog import CodexHandoffDialog
         CodexHandoffDialog(self).exec()
@@ -757,7 +761,7 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.ai_service_button,self.ai_vision_button,self.codex_button,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.category,self.custom_request_button,self.external_button,self.start,self.one,self.lib,self.adaptive,self.ai_service_button,self.ai_vision_button,self.codex_button,self.runtime_button,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
         self.unlock.setEnabled(not yes and bool(self.project))
         self.external_button.setEnabled(not yes and (not self.project or bool(self.external_frozen)))
