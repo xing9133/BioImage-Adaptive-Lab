@@ -58,7 +58,7 @@ class ExternalCorrection:
     def __init__(self,registry,project,run,sources,folder,rules):
         self.registry=registry;self.project=Path(project);self.run=Path(run);self.sources=sources;self.folder=folder
         self.record,self.meta,rows=checked_run(registry,project,run,sources)
-        self.rules=validate_rules(rules,self.record);self.specs=self.record["manifest"]["layers"]
+        self.rules=validate_rules(parse_json(canonical(rules)),self.record);self.specs=self.record["manifest"]["layers"]
         self.row=next((r for r in rows if r["folder"]==folder),None)
         if self.row is None:raise ValueError("视野不存在")
         self.source=Path(sources[folder]);self.image=rgb8(self.source)

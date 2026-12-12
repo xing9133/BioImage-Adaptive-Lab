@@ -173,6 +173,17 @@ def v2_trial():
         export_results(reg,project,run,{"001":p},root/"summary.csv")
         export_review(reg,project,run,{"001":p},"001",root/"review.zip","synthetic")
         with zipfile.ZipFile(root/"review.zip") as z:assert "layer-green_cells.npy" in z.namelist()
+        from external_correction import ExternalCorrection
+        rules=dict(schema=1,freeze_id=fid,source_sha256=m["source_sha256"],primary_layer="red",metrics={"area":{"op":"area_px2","layer":"red"}})
+        session=ExternalCorrection(reg,project,run,{"001":p},"001",rules)
+        assert session.brush("red",3,3,1,False)
+        assert session.remeasure()[0]["area"]==11
+        rev=session.save("Synthetic erase")
+        assert (rev/"audit.json").is_file()
+        assert np.load(run/"001/layer-red.npy",allow_pickle=False).sum()==16*255
+        assert np.load(rev/"layer-red.npy",allow_pickle=False).sum()==11*255
+        assert session.undo() and session.remeasure()[0]["area"]==16
+        print("V2 trusted remeasurement and separate audit passed")
         (run/"001/layer-green_cells.npy").write_bytes(b"bad")
         try:verify_trial(reg,pid,run/"trial.json")
         except ValueError:pass

@@ -571,6 +571,7 @@ class Window(QMainWindow):
         if not self.root or i not in self.result_indices or self.cached_result is None:return False
         if self.result_kind in ("migration","invasion") or self.result_kind in SPECIALIST_CORRECTIONS:return True
         row=self.rows[self.result_indices.index(i)]
+        if self.result_kind==EXTERNAL_KIND:return bool(self.external_frozen and self.external_frozen["manifest"].get("schema")==2 and len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))
         if self.result_kind=="ihc":return True
         if self.result_kind=="tissue_cell_dual":return bool(row.get("instances_sha256")) and (self.root/row["folder"]/"instances.npy").is_file()
         if self.result_kind in CHANNEL_CORRECTIONS:return bool(row.get("channels_sha256")) and (self.root/row["folder"]/"channels.npy").is_file()
@@ -582,6 +583,17 @@ class Window(QMainWindow):
         if not self.can_correct():return
         try:
             kind=self.result_kind
+            if kind==EXTERNAL_KIND:
+                from external_protocol import parse_json
+                from external_correction_dialog import ExternalCorrectionDialog
+                p,_=QFileDialog.getOpenFileName(self,'选择与冻结身份绑定的重算规则','','JSON (*.json)')
+                if not p:return
+                if Path(p).stat().st_size>128*1024:raise ValueError('规则文件超限')
+                rules=parse_json(Path(p).read_text(encoding='utf-8-sig'))
+                sources={r['folder']:self.paths[j] for r,j in zip(self.rows,self.result_indices)}
+                d=ExternalCorrectionDialog(self.registry,self.project,self.root,sources,self.rows[self.result_indices.index(i)]['folder'],rules,self)
+                if d.exec() and d.saved_path:self.status.setText('独立人工汇总已保存：'+str(d.saved_path)+'；主工作台仍显示自动结果')
+                return
             if kind=='ihc':
                 from cell_class_dialog import HScoreDialog as cls
             elif kind=='tissue_cell_dual':
