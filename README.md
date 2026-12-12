@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.7.0-dev
+科研图像自适应定量工作站 · Stage 5 / v0.7.1-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -92,3 +92,4 @@ Windows可选系统凭据保存/读取/删除，服务URL绑定，不保存明�
 外部冻结镜像按ID备份与本机恢复；校验源码与冻结记录，不自动执行。
 外部冻结算法与新候选同图隔离对照，独立报告、双版本预览及完整性核验。
 Stage 7.1：主工作台高级工具分组、双行图像工具栏、可拖动结果区及实际Qt离屏布局检查。
+Stage 7.2：IHC固定公开开发集扩展及未评分保留集；CPU局部背景校正与多尺度LoG实验候选，默认算法不变。
