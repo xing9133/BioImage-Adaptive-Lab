@@ -14,7 +14,7 @@ IHC = dict(h_threshold=.017,min_area=12,max_area=500,bbox_padding=3,weak_thresho
 CATALOG = {
     "migration": {"name":"Transwell · 迁移", "version":"1.0.0-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"候选核计数不是人工真值；膜孔干扰需复核。"},
     "invasion": {"name":"Transwell · 侵袭", "version":"1.0.0-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"与迁移共用算法；Matrigel 残留需复核。"},
-    "nc": {"name":"免疫荧光 · 核质比", "version":"1.0.0-candidate", "params":NC, "scope":"850×850 RGB(A) 8-bit TIFF / R目的蛋白 G鬼笔环肽 B DAPI", "warning":"核周胞质代理；未扣除背景；勿用于独立原始通道或其他尺度。"},
+    "nc": {"name":"免疫荧光 · 核质比", "version":"1.0.1-candidate", "params":NC, "scope":"850×850 RGB(A) 8-bit TIFF / R目的蛋白 G鬼笔环肽 B DAPI", "warning":"核周胞质代理；未扣除背景；勿用于独立原始通道或其他尺度。"},
     "ihc": {"name":"免疫组化 · H-score", "version":"1.0.0-candidate", "params":IHC, "scope":"8-bit RGB H-DAB / 历史40×肺组织参数", "warning":"核周矩形近似，可能混入邻近细胞；跨批次需校准。"}
 }
 
@@ -53,7 +53,7 @@ def transwell(a):
         cv2.circle(overlay,(X,Y),int(rad),(255,210,0),2)
     return dict(estimated_count=len(points),positive_area_px2=int(m.sum()),positive_area_percent=float(m.mean()*100)), points, m.astype("uint8")*255, overlay
 
-def nc(a):
+def nc(a, instance_output=None):
     if a.shape != (850,850,3):
         raise ValueError("历史参数仅适用850×850 RGB图。")
     r,g,b=a.astype(float).transpose(2,0,1)
@@ -67,6 +67,8 @@ def nc(a):
     dist,idx=ndi.distance_transform_edt(~n,return_indices=True); nearest=lab[tuple(idx)]
     cm=(dist>=5)&(dist<=35)&support
     valid=np.zeros_like(n); cy=np.zeros_like(n); cells=[]
+    if instance_output is not None:
+        nuclear_labels=np.zeros(n.shape,np.int32); cytoplasmic_labels=np.zeros(n.shape,np.int32)
     for reg in measure.regionprops(lab):
         y0,x0,y1,x1=reg.bbox
         if min(y0,x0,850-y1,850-x1)<5 or reg.area<500: continue
@@ -75,20 +77,24 @@ def nc(a):
         v,w=float(r[nm].mean()),float(r[c].mean())
         if w<=0: continue
         valid|=nm; cy|=c
+        if instance_output is not None:
+            nuclear_labels[nm]=reg.label; cytoplasmic_labels[c]=reg.label
         cells.append(dict(label=reg.label,nuclear_pixels=int(nm.sum()),cytoplasmic_pixels=int(c.sum()),nuclear_mean=v,cytoplasmic_mean=w,NC=v/w))
     overlay=a.copy()
     overlay[segmentation.find_boundaries(valid,mode="inner")]=[0,255,255]
     overlay[segmentation.find_boundaries(cy,mode="inner")]=[255,255,0]
     mask=np.stack([valid*255,cy*255,np.zeros_like(n)],axis=-1).astype("uint8")
+    if instance_output is not None:
+        instance_output.update(nuclear_labels=nuclear_labels,cytoplasmic_labels=cytoplasmic_labels)
     rs=[x["NC"] for x in cells]
     nm=float(r[valid].mean()) if rs else None
     cm=float(r[cy].mean()) if rs else None
     return dict(n_nuclei=len(cells),nuclear_mean=nm,cytoplasmic_mean=cm,pooled_NC=nm/cm if cm else None,mean_cell_NC=float(np.mean(rs)) if rs else None,SD_cell_NC=float(np.std(rs,ddof=1)) if len(rs)>1 else None,median_cell_NC=float(np.median(rs)) if rs else None,red_saturation_percent=float((r==255).mean()*100)),cells,mask,overlay
 
-def analyze(kind,path):
+def analyze(kind,path,instance_output=None):
     a=rgb8(path)
     if kind in ("migration","invasion"): return transwell(a)
-    if kind=="nc": return nc(a)
+    if kind=="nc": return nc(a,instance_output)
     if kind=="ihc":
         summary,cells,labels=ihc_legacy.quantify_image(path,**IHC)
         summary.pop("image",None)

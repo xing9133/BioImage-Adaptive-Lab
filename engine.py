@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from importlib.metadata import version
 from PIL import Image
+import numpy as np
 from algorithms.seed import CATALOG, analyze
 
 def sha(path):
@@ -34,7 +35,9 @@ def run_batch(kind, paths, destination, progress=lambda *args:None):
         row={"image":p.name,"folder":folder.name,"status":"OK"}
         try:
             row["input_sha256"]=sha(p)
-            summary,objects,mask,overlay=analyze(kind,p)
+            instances={}
+            summary,objects,mask,overlay=analyze(kind,p,instance_output=instances)
+            if instances: np.savez_compressed(folder/"instances.npz",**instances)
             Image.fromarray(mask).save(folder/"mask.png")
             Image.fromarray(overlay).save(folder/"overlay.png")
             write_csv(folder/"objects.csv",objects)
