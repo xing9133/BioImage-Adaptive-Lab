@@ -25,7 +25,8 @@ def run_batch(kind, paths, destination, progress=lambda *args:None):
     provenance={"algorithm":kind,"version":item["version"],"status":"candidate","parameters":item["params"],"sources_sha256":sources,"engine_sha256":sha(__file__),"dependencies":deps,"python":sys.version,"created":datetime.now(timezone.utc).isoformat()}
     (root/"provenance.json").write_text(json.dumps(provenance,ensure_ascii=False,indent=2),encoding="utf-8")
     snap=root/"source_snapshot"; snap.mkdir()
-    for p in sorted(src.glob("*.py")): (snap/p.name).write_bytes(p.read_bytes())
+    (snap/"algorithms").mkdir()
+    for p in sorted(src.glob("*.py")): (snap/"algorithms"/p.name).write_bytes(p.read_bytes())
     (snap/"engine.py").write_bytes(Path(__file__).read_bytes())
     rows=[]
     for i,p in enumerate(paths,1):
