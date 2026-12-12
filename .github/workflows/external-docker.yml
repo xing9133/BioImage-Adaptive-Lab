@@ -14,4 +14,5 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - run: docker build -t bioimage-external-runner:1 sandbox
+      - run: docker build -t bioimage-external-runner:2 sandbox_v2
       - run: python -m tests_docker

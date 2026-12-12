@@ -15,12 +15,16 @@ def parse_json(raw):
 def number(v):
     return v is None or (type(v) in (int,float) and abs(v)<=1e15 and math.isfinite(v))
 
-def request(image,source,params):
+MAX_V2_REPLY=40*1024*1024
+MAX_LAYER_BYTES=24*1024*1024
+
+def request(image,source,params,version=1):
     if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[2]!=3 or not 0<image.shape[0]*image.shape[1]<=MAX_PIXELS:
         raise ValueError("仅支持最多4194304像素的RGB8图像")
     if not isinstance(params,dict) or len(params)>64 or any(not isinstance(k,str) or len(k)>64 or not number(v) or v is None for k,v in params.items()):
         raise ValueError("参数必须为有限数值字典")
-    raw=canonical(dict(schema=1,shape=list(image.shape),rgb=base64.b64encode(image.tobytes()).decode(),source=source,params=params))
+    if type(version) is not int or version not in (1,2):raise ValueError("未知协议")
+    raw=canonical(dict(schema=version,shape=list(image.shape),rgb=base64.b64encode(image.tobytes()).decode(),source=source,params=params))
     if len(raw)>MAX_INPUT:raise ValueError("输入超出限制")
     return raw
 
@@ -43,3 +47,34 @@ def decode_result(raw,shape,metrics):
     m=np.frombuffer(b,np.uint8).reshape(shape[:2]).copy()
     if not np.isin(m,[0,255]).all():raise ValueError("Mask必须为0/255")
     return s,rows,m
+
+
+def decode_v2(raw,shape,manifest):
+    """Strict numeric arrays only; no pickle, compression, paths or executable objects."""
+    if len(raw)>MAX_V2_REPLY:raise ValueError("V2输出超限")
+    obj=parse_json(raw)
+    if not isinstance(obj,dict) or set(obj)!={"schema","summary","objects","mask","layers"} or type(obj["schema"]) is not int or obj["schema"]!=2:
+        raise ValueError("V2结构错误")
+    layers=obj.pop("layers")
+    specs=manifest["layers"]
+    if not isinstance(layers,dict) or set(layers)!=set(specs):raise ValueError("标签层与声明不一致")
+    obj["schema"]=1
+    s,rows,mask=decode_result(canonical(obj),shape,manifest["metrics"])
+    count=shape[0]*shape[1]
+    size=sum(count*(1 if f["type"]=="binary" else 4) for f in specs.values())
+    if size>MAX_LAYER_BYTES:raise ValueError("标签层总字节超限")
+    result={}
+    for name,f in specs.items():
+        val=layers[name]
+        if not isinstance(val,str):raise ValueError("标签层编码错误")
+        width=1 if f["type"]=="binary" else 4
+        if len(val)!=4*((count*width+2)//3):raise ValueError("标签层长度错误")
+        b=base64.b64decode(val,validate=True)
+        if len(b)!=count*width:raise ValueError("标签层字节数错误")
+        a=np.frombuffer(b,np.uint8 if width==1 else "<i4").reshape(shape[:2]).copy()
+        if width==1:
+            if not np.isin(a,[0,255]).all():raise ValueError("二值层须为0/255")
+        elif np.any(a<0) or int(a.max())>100000 or len(np.unique(a[a>0]))>10000:
+            raise ValueError("实例ID范围或数量超限")
+        result[name]=a
+    return s,rows,mask,result

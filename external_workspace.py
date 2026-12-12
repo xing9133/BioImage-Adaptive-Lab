@@ -63,6 +63,9 @@ def export_review(registry,project,run,sources,folder,destination,question):
     for name in ("mask.png","overlay.png","objects.csv"):
         files[name]=(Path(run)/folder/name).read_bytes()
         if hashlib.sha256(files[name]).hexdigest()!=row[name.split(".")[0]+"_sha256"]:raise ValueError("复核文件读取期间变化")
+    for name in m["manifest"].get("layers",{}):
+        file="layer-"+name+".npy";files[file]=(Path(run)/folder/file).read_bytes()
+        if hashlib.sha256(files[file]).hexdigest()!=row["layer_"+name+"_sha256"]:raise ValueError("标签层读取期间变化")
     files["files-sha256.json"]=canonical({k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
     with Path(destination).open("xb") as f:
         with zipfile.ZipFile(f,"w",zipfile.ZIP_DEFLATED) as z:

@@ -26,13 +26,15 @@ def verify_trial(registry,pid,trial):
         inputs.append(r["input_sha256"])
         for file,key in (("mask.png","mask_sha256"),("overlay.png","overlay_sha256"),("objects.csv","objects_sha256")):
             if sha(trial.parent/f"{i:03d}"/file)!=r[key]:raise ValueError("试运行输出已修改："+file)
+        for name in m["manifest"].get("layers",{}):
+            if sha(trial.parent/f"{i:03d}"/("layer-"+name+".npy"))!=r["layer_"+name+"_sha256"]:raise ValueError("标签层已修改："+name)
     if len(inputs)!=len(set(inputs)):raise ValueError("校准集包含重复图像")
     return m,inputs
 
 def freeze_external(registry,pid,trial,note):
     if not isinstance(note,str) or not note.strip():raise ValueError("需要人工审核意见")
     m,inputs=verify_trial(registry,pid,trial)
-    _,image=backend()
+    _,image=backend(2) if m["manifest"].get("schema")==2 else backend()
     if image!=m["runner_image_id"]:raise ValueError("当前镜像与试运行镜像不同")
     identity={"schema":1,"package_id":pid,"runner_image_id":image,"params":m["params"],
               "manifest":m["manifest"]}

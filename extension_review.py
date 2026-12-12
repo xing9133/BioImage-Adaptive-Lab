@@ -30,8 +30,14 @@ def inspect_external(blob):
     m=json.loads(data["manifest.json"].decode("utf-8-sig"),object_pairs_hook=unique,
                  parse_constant=lambda s:(_ for _ in ()).throw(ValueError("非法数字")))
     expected={"schema","algorithm_id","name","version","input","metrics","dependencies","scope","source_sha256"}
-    if not isinstance(m,dict) or set(m)!=expected or type(m["schema"]) is not int or m["schema"]!=1:
-        raise ValueError("扩展清单格式错误")
+    if not isinstance(m,dict) or type(m.get("schema")) is not int or m["schema"] not in (1,2):raise ValueError("扩展清单版本错误")
+    if m["schema"]==2:expected.add("layers")
+    if set(m)!=expected:raise ValueError("扩展清单格式错误")
+    if m["schema"]==2:
+        layers=m["layers"]
+        if not isinstance(layers,dict) or not 1<=len(layers)<=4:raise ValueError("需声明1–4个独立标签层")
+        for key,value in layers.items():
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}",key) or not isinstance(value,dict) or set(value)!={"type","description"} or value["type"] not in ("binary","instances") or not isinstance(value["description"],str) or not 0<len(value["description"].strip())<=500:raise ValueError("标签层定义无效")
     if not isinstance(m["algorithm_id"],str) or not re.fullmatch(r"[a-z][a-z0-9_]{1,63}",m["algorithm_id"]):
         raise ValueError("算法ID无效")
     for k in ("name","version","scope"):

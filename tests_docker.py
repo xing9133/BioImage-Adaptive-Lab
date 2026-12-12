@@ -144,8 +144,44 @@ def morphology_trials():
             assert rows[0]["status"]=="OK" and rows[0][key]==value,rows
             print(kind+": container fixture passed")
 
+def v2_trial():
+    import tempfile,json,zipfile
+    from pathlib import Path
+    from PIL import Image
+    from registry import Registry,digest
+    from extension_review import import_external
+    from external_runner import run_external
+    from external_freeze import freeze_external,lock_external,run_frozen_external,verify_trial
+    from external_workspace import export_results,export_review
+    with tempfile.TemporaryDirectory() as t:
+        root=Path(t);reg=Registry(root/"db")
+        a=np.zeros((16,16,3),np.uint8);a[2:6,2:6,0]=100;a[8:11,8:11,1]=100
+        p=root/"field.png";Image.fromarray(a).save(p)
+        source="import numpy as np\ndef analyze(image, params):\n    a=(image[:,:,0]>50).astype(np.uint8)*255\n    b=(image[:,:,1]>50).astype(np.int32)\n    return dict(summary={'area':int((a>0).sum())},objects=[],mask=a,layers={'red':a,'green_cells':b})\n"
+        m=dict(schema=2,algorithm_id="synthetic_v2",name="V2",version="1",input="rgb8_array_v1",metrics={"area":"px2"},dependencies=["numpy"],scope="synthetic",source_sha256=digest(source.encode()),layers={"red":{"type":"binary","description":"red"},"green_cells":{"type":"instances","description":"green object"}})
+        pkg=root/"v2.zip"
+        with zipfile.ZipFile(pkg,"w") as z:
+            z.writestr("manifest.json",json.dumps(m));z.writestr("algorithm.py",source);z.writestr("README.md","synthetic")
+        pid=import_external(reg,pkg)["id"]
+        out,rows=run_external(reg,pid,[p],root/"out",{},"synthetic")
+        assert rows[0]["status"]=="OK",rows
+        assert np.load(out/"001/layer-green_cells.npy",allow_pickle=False).sum()==9
+        fid=freeze_external(reg,pid,out/"trial.json","synthetic")
+        project=root/"project";lock_external(reg,fid,project)
+        run,rows=run_frozen_external(reg,project,[p])
+        assert rows[0]["metric_area"]==16
+        export_results(reg,project,run,{"001":p},root/"summary.csv")
+        export_review(reg,project,run,{"001":p},"001",root/"review.zip","synthetic")
+        with zipfile.ZipFile(root/"review.zip") as z:assert "layer-green_cells.npy" in z.namelist()
+        (run/"001/layer-green_cells.npy").write_bytes(b"bad")
+        try:verify_trial(reg,pid,run/"trial.json")
+        except ValueError:pass
+        else:raise AssertionError("tampered layer accepted")
+        print("V2 real container, freeze, reuse, export and layer integrity passed")
+
 if __name__=="__main__":
     main()
     specialist_trials()
     fluorescence_trials()
     morphology_trials()
+    v2_trial()
