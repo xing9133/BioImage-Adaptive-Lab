@@ -71,7 +71,7 @@ def verify_revision(run,folder,revision,row,prov):
         if sha(run/name)!=h:raise ValueError("父自动结果已变更")
     return path,a
 
-def export_review(source,run,folder,destination,question="",revision=None):
+def export_review(source,run,folder,destination,question="",revision=None,registry=None):
     source=Path(source);run=Path(run).resolve();folder=str(folder);destination=Path(destination)
     row,prov=load_field(source,run,folder)
     original_ext=source.suffix.lower()
@@ -113,9 +113,18 @@ def export_review(source,run,folder,destination,question="",revision=None):
         "如包含manual目录，对比自动与人工修正，不能仅凭数值差异判断优劣。"
         "此包为单视野复核，不是独立生物学重复。原始文件可能含显微镜元数据。"
     )
+    proposal_status="未请求提案模板"
+    if registry is not None:
+        from handoff import compatible_template,parameter_spec
+        draft,proposal_status=compatible_template(registry,run,prov)
+        if draft is not None:
+            add("algorithm-proposal.json",json.dumps(draft,ensure_ascii=False,indent=2).encode("utf-8"))
+            add("allowed-parameters.json",json.dumps(parameter_spec(prov["algorithm"]),ensure_ascii=False,indent=2).encode("utf-8"))
+            prompt+=" 本ZIP已包含绑定实际基线的algorithm-proposal.json与allowed-parameters.json。若仅需受控参数/策略变更，请返回填写changes及reason的JSON，禁止修改schema、kind和base_package_id。若需要全新算法结构，请另给源码及验证说明，不能直接执行。"
+        else:prompt+=" "+proposal_status+"。不要虚构基线ID。"
     add("REVIEW_REQUEST.txt",(prompt+"\n\n用户补充问题：\n"+question.strip()+"\n").encode("utf-8"))
     manifest={"schema":1,"kind":prov["algorithm"],"version":prov["version"],"created":datetime.now(timezone.utc).isoformat(),
-              "source_sha256":row["input_sha256"],"includes_manual":bool(revision),
+              "source_sha256":row["input_sha256"],"includes_manual":bool(revision),"proposal_status":proposal_status,
               "scope":"single-field review; not biological accuracy certification",
               "files_sha256":{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
     add("review-manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2).encode())

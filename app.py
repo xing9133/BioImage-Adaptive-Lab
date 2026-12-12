@@ -250,7 +250,7 @@ class Window(QMainWindow):
             if QMessageBox.question(self,"确认本地导出","复核包包含原始图片字节、Mask、源码、数据及可选人工审核记录。原图可能包含显微镜元数据。软件不会自动上传；请在发送给第三方前检查隐私。是否继续？")!=QMessageBox.Yes:return
             path,_=QFileDialog.getSaveFileName(self,"保存ChatGPT复核包","BioImage-review.zip","ZIP (*.zip)")
             if not path:return
-            out=export_review(self.paths[i],self.root,folder,path,question,revision)
+            out=export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
             self.status.setText("复核包已保存："+str(out)+" · 请自行上传到ChatGPT")
         except Exception as e:QMessageBox.warning(self,"复核包导出",str(e))
 

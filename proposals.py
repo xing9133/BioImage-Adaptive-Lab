@@ -15,7 +15,7 @@ TW={"purple_threshold":(1,100,int),"opening_kernel":(1,31,int),"closing_kernel":
     "ring_inner":(2,25,int),"ring_outer":(3,30,int)}
 NC={"cytoplasm_strategy":(0,1,int),"dapi_sigma":(.5,12,float),"dapi_threshold":(1,254,int),"closing_radius":(1,15,int),
     "min_nucleus_area":(50,5000,int),"peak_distance":(2,60,int),"peak_height":(1,50,int),
-    "green_sigma":(.5,20,float),"green_threshold":(1,254,int),"cytoplasm_inner":(0,25,int),
+    "green_sigma":(.5,20,float),"green_threshold":(1,254,int),"cytoplasm_inner":(1,25,int),
     "cytoplasm_outer":(2,100,int),"min_cytoplasm_area":(20,5000,int),"border":(0,30,int)}
 SCHEMAS={"migration":TW,"invasion":TW,"nc":NC}
 ROOT=Path(__file__).resolve().parent
@@ -109,7 +109,9 @@ def proposal_record(registry,pid):
     if row is None:raise ValueError("未找到本地参数提案")
     return row["baseline"],json.loads(row["proposal"])
 
-def template(registry,kind):
+def template(registry,kind,base_id=None):
     if kind not in SCHEMAS:raise ValueError("不支持的类型")
-    pid=registry.capture(kind)
+    pid=base_id or registry.capture(kind)
+    row=registry.get(pid)
+    if not row["trusted"] or row["kind"]!=kind:raise ValueError("基线不可信或类型不匹配")
     return dict(schema=1,kind=kind,base_package_id=pid,changes={},reason="描述分割误差及改进理由")
