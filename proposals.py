@@ -13,7 +13,7 @@ TW={"purple_threshold":(1,100,int),"opening_kernel":(1,31,int),"closing_kernel":
     "center_intensity_max":(1,254,int),"local_contrast_min":(0,100,int),
     "min_distance":(0,30,int),"radius_factor":(0,1.5,float),"center_radius":(1,12,int),
     "ring_inner":(2,25,int),"ring_outer":(3,30,int)}
-NC={"dapi_sigma":(.5,12,float),"dapi_threshold":(1,254,int),"closing_radius":(1,15,int),
+NC={"cytoplasm_strategy":(0,1,int),"dapi_sigma":(.5,12,float),"dapi_threshold":(1,254,int),"closing_radius":(1,15,int),
     "min_nucleus_area":(50,5000,int),"peak_distance":(2,60,int),"peak_height":(1,50,int),
     "green_sigma":(.5,20,float),"green_threshold":(1,254,int),"cytoplasm_inner":(0,25,int),
     "cytoplasm_outer":(2,100,int),"min_cytoplasm_area":(20,5000,int),"border":(0,30,int)}

@@ -8,13 +8,13 @@ from skimage import morphology, measure, segmentation, feature
 from . import ihc_legacy
 
 TRANSWELL = dict(purple_threshold=20, opening_kernel=15, closing_kernel=9, min_area=350, min_sigma=3.5, max_sigma=10, num_sigma=7, log_threshold=.085, overlap=.45, center_intensity_max=125, local_contrast_min=18, min_distance=10, radius_factor=.65, center_radius=6, ring_inner=12, ring_outer=20)
-NC = dict(dapi_sigma=3, dapi_threshold=25, closing_radius=5, min_nucleus_area=500, peak_distance=23, peak_height=12, green_sigma=7, green_threshold=8, cytoplasm_inner=5, cytoplasm_outer=35, min_cytoplasm_area=200, border=5)
+NC = dict(cytoplasm_strategy=0, dapi_sigma=3, dapi_threshold=25, closing_radius=5, min_nucleus_area=500, peak_distance=23, peak_height=12, green_sigma=7, green_threshold=8, cytoplasm_inner=5, cytoplasm_outer=35, min_cytoplasm_area=200, border=5)
 IHC = dict(h_threshold=.017,min_area=12,max_area=500,bbox_padding=3,weak_threshold=.004,moderate_threshold=.010,strong_threshold=.018)
 
 CATALOG = {
     "migration": {"name":"Transwell · 迁移", "version":"1.0.2-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"候选核计数不是人工真值；膜孔干扰需复核。"},
     "invasion": {"name":"Transwell · 侵袭", "version":"1.0.2-candidate", "params":TRANSWELL, "scope":"2048×1536 RGB 8-bit / 结晶紫", "warning":"与迁移共用算法；Matrigel 残留需复核。"},
-    "nc": {"name":"免疫荧光 · 核质比", "version":"1.0.2-candidate", "params":NC, "scope":"850×850 RGB(A) 8-bit TIFF / R目的蛋白 G鬼笔环肽 B DAPI", "warning":"核周胞质代理；未扣除背景；勿用于独立原始通道或其他尺度。"},
+    "nc": {"name":"免疫荧光 · 核质比", "version":"1.1.0-candidate", "params":NC, "scope":"850×850 RGB(A) 8-bit TIFF / R目的蛋白 G鬼笔环肽 B DAPI", "warning":"默认核周胞质代理；可选绿色信号引导分水岭候选；未扣除背景；勿用于独立原始通道或其他尺度。"},
     "ihc": {"name":"免疫组化 · H-score", "version":"1.0.2-candidate", "params":IHC, "scope":"8-bit RGB H-DAB / 历史40×肺组织参数", "warning":"核周矩形近似，可能混入邻近细胞；跨批次需校准。"}
 }
 
@@ -67,7 +67,18 @@ def nc(a, instance_output=None, params=None):
     lab=segmentation.watershed(-d,seed,mask=n)
     support=ndi.gaussian_filter(g,p["green_sigma"])>p["green_threshold"]
     dist,idx=ndi.distance_transform_edt(~n,return_indices=True); nearest=lab[tuple(idx)]
-    cm=(dist>=p["cytoplasm_inner"])&(dist<=p["cytoplasm_outer"])&support
+    strategy=p.get("cytoplasm_strategy",0)
+    if strategy==0:
+        cm=(dist>=p["cytoplasm_inner"])&(dist<=p["cytoplasm_outer"])&support
+    elif strategy==1:
+        # Green-supported, nucleus-seeded watershed; not a certified whole-cell boundary.
+        # The radial cap still prevents unbounded spill into adjacent tissue.
+        gs=ndi.gaussian_filter(g,p["green_sigma"])
+        domain=n|(support&(dist<=p["cytoplasm_outer"]))
+        nearest=segmentation.watershed(-gs,lab,mask=domain)
+        cm=(~n)&support&(dist>=p["cytoplasm_inner"])&(dist<=p["cytoplasm_outer"])&(nearest>0)
+    else:
+        raise ValueError("未知胞质分割策略")
     valid=np.zeros_like(n); cy=np.zeros_like(n); cells=[]
     if instance_output is not None:
         nuclear_labels=np.zeros(n.shape,np.int32); cytoplasmic_labels=np.zeros(n.shape,np.int32)
