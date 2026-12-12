@@ -10,6 +10,7 @@ from engine import run_batch,sha
 from registry import Registry
 from algorithms.seed import CATALOG,rgb8
 from viewer import ImagePane,channel_view,compose_mask,read_mask
+from correction_dialog import CorrectionDialog
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -163,7 +164,10 @@ class Window(QMainWindow):
             w=QWidget(); l=QVBoxLayout(w); l.addWidget(QLabel(label))
             view=ImagePane(); view.cameraChanged.connect(self.sync_camera)
             l.addWidget(view,1); images.addWidget(w); self.views.append(view)
-        cl.addWidget(QLabel("04  视野级定量结果（候选算法，需人工复核）"))
+        result_header=QHBoxLayout();cl.addLayout(result_header)
+        result_header.addWidget(QLabel("04  视野级定量结果（需人工复核）"),1)
+        self.correct=QPushButton("人工精修");self.correct.setEnabled(False)
+        self.correct.clicked.connect(self.open_correction);result_header.addWidget(self.correct)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
@@ -208,7 +212,16 @@ class Window(QMainWindow):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
+    def open_correction(self):
+        i=self.list.currentRow()
+        if not self.root or i not in self.result_indices or self.result_kind not in ("migration","invasion"):return
+        try:
+            d=CorrectionDialog(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
+            if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
+        except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
+
     def clear_results(self):
+        if hasattr(self,"correct"):self.correct.setEnabled(False)
         self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
         self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
         if hasattr(self,"views"): self.render_views()
@@ -243,6 +256,7 @@ class Window(QMainWindow):
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
+        self.correct.setEnabled(self.cached_result is not None and self.result_kind in ("migration","invasion") and not (self.worker and self.worker.isRunning()))
         self.render_views()
 
     def render_views(self,*args):
@@ -276,6 +290,7 @@ class Window(QMainWindow):
     def busy(self,yes):
         for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
+        if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.cached_result is not None and self.result_kind in ("migration","invasion"))
     def launch(self,single=False):
         if self.worker and self.worker.isRunning():return
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return

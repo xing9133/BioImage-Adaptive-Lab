@@ -33,12 +33,13 @@ def qimage(a):
 
 class ImagePane(QWidget):
     cameraChanged=Signal(float,float,float)
+    pixelClicked=Signal(int,int)
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setMinimumSize(150,180)
         self.setMouseTracking(True)
         self.image=None; self.message="请选择图片"
-        self.zoom=1.; self.cx=.5; self.cy=.5; self.drag=None
+        self.zoom=1.; self.cx=.5; self.cy=.5; self.drag=None; self.edit_mode=False
         self.setCursor(Qt.OpenHandCursor)
 
     def set_image(self,a=None,message="尚未分析"):
@@ -83,7 +84,23 @@ class ImagePane(QWidget):
         self.change_camera(z,x-(pos.x()-self.width()/2)/w,y-(pos.y()-self.height()/2)/h)
         event.accept()
 
+    def image_pixel(self,pos):
+        if self.image is None:return None
+        rect=self.target()
+        x=int((pos.x()-rect.left())/rect.width()*self.image.width())
+        y=int((pos.y()-rect.top())/rect.height()*self.image.height())
+        if not rect.contains(pos) or not(0<=x<self.image.width() and 0<=y<self.image.height()):return None
+        return x,y
+
+    def set_edit_mode(self,enabled):
+        self.edit_mode=bool(enabled);self.drag=None
+        self.setCursor(Qt.CrossCursor if self.edit_mode else Qt.OpenHandCursor)
+
     def mousePressEvent(self,event):
+        if self.edit_mode and event.button()==Qt.LeftButton:
+            pixel=self.image_pixel(event.position())
+            if pixel is not None:self.pixelClicked.emit(*pixel)
+            event.accept();return
         if self.image is not None and event.button()==Qt.LeftButton:
             self.drag=event.position(); self.setCursor(Qt.ClosedHandCursor); event.accept()
     def mouseMoveEvent(self,event):
@@ -93,9 +110,10 @@ class ImagePane(QWidget):
         self.change_camera(self.zoom,self.cx-diff.x()/rect.width(),self.cy-diff.y()/rect.height())
         event.accept()
     def mouseReleaseEvent(self,event):
-        self.drag=None; self.setCursor(Qt.OpenHandCursor); event.accept()
+        self.drag=None; self.setCursor(Qt.CrossCursor if self.edit_mode else Qt.OpenHandCursor); event.accept()
     def mouseDoubleClickEvent(self,event):
-        self.fit(); event.accept()
+        if not self.edit_mode:self.fit()
+        event.accept()
 
 def read_mask(path):
     with Image.open(path) as im:
