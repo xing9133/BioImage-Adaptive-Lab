@@ -6,7 +6,7 @@ from PIL import Image
 from registry import canonical,digest
 from workspace_preview import sha,rgb8
 from external_workspace import checked_run
-from external_correction import validate_rules,measure
+from external_correction import validate_rules,measure,measure_objects,same_objects
 from external_layer_view import load_layer
 from result_selection import comparable
 from review_bundle import read_rows,csv_bytes
@@ -21,6 +21,7 @@ def checked_revision(run,record,row,source,revision):
         raise ValueError("人工修正版与父运行不一致")
     specs=record["manifest"]["layers"]
     expected={"mask.png","overlay.png","summary.csv","rules.json","measurement_source.py"}|{"layer-"+k+".npy" for k in specs}
+    if "objects.csv" in a["output_sha256"]:expected.add("objects.csv")
     if set(a["output_sha256"])!=expected or any(sha(p/f)!=a["output_sha256"][f] for f in expected):raise ValueError("人工修正文件已改变")
     if sha(p/"rules.json")!=a["rule_sha256"]:raise ValueError("重算规则不一致")
     rules=validate_rules(json.loads((p/"rules.json").read_text(encoding="utf-8")),record)
@@ -30,6 +31,10 @@ def checked_revision(run,record,row,source,revision):
     auto_layers={k:load_layer(Path(run)/folder,k,s,row,image.shape[:2]) for k,s in specs.items()}
     automatic,auto_mask=measure(image,auto_layers,rules)
     values,mask=measure(image,layers,rules)
+    if not same_objects(read_rows(Path(run)/folder/"objects.csv"),measure_objects(image,auto_layers,rules)):raise ValueError("自动对象重算不一致")
+    if rules["schema"]==2:
+        if "objects.csv" not in expected or not same_objects(read_rows(p/"objects.csv"),measure_objects(image,layers,rules)):raise ValueError("人工对象重算不一致")
+    elif "objects.csv" in expected:raise ValueError("规则版本与对象文件不一致")
     with Image.open(p/"mask.png") as im:stored=np.asarray(im).copy()
     with Image.open(Path(run)/folder/"mask.png") as im:original=np.asarray(im).copy()
     if not np.array_equal(mask,stored) or not np.array_equal(auto_mask,original):raise ValueError("Mask重算不一致")
@@ -61,6 +66,7 @@ def export_selected(registry,project,run,sources,selection,destination):
             for k in ("mask","overlay",*("layer_"+k for k in record["manifest"]["layers"])):
                 key=k+"_sha256";file=k+".png" if k in ("mask","overlay") else "layer-"+k[6:]+".npy"
                 row["automatic_"+key]=r[key];row[key]=a["output_sha256"][file]
+            if "objects.csv" in a["output_sha256"]:row["automatic_objects_sha256"]=r["objects_sha256"];row["objects_sha256"]=a["output_sha256"]["objects.csv"]
             row.update(result_source="MANUAL_CORRECTION",manual_revision=rev,manual_audit_sha256=sha(p/"audit.json"))
         output.append(row)
     # Different rule definitions within the same output are not silently accepted.

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
     QPlainTextEdit,QInputDialog,QMessageBox)
 from viewer import ImagePane
 from external_layer_view import render_layer
-from external_correction import ExternalCorrection
+from external_correction import ExternalCorrection,measure_objects
 
 class ExternalCorrectionDialog(QDialog):
     def __init__(self,registry,project,run,sources,folder,rules,parent=None):
@@ -40,7 +40,8 @@ class ExternalCorrectionDialog(QDialog):
         name=self.layer.currentData();z=self.session.layers[name];kind=self.session.specs[name]["type"]
         self.edited.set_image(render_layer(self.session.image,z,kind,"outline"))
         values,_=self.session.remeasure()
-        self.info.setPlainText("选中实例："+str(self.ident)+"\n"+json.dumps({"automatic":self.session.auto,"corrected":values},ensure_ascii=False,indent=2))
+        objects=measure_objects(self.session.image,self.session.layers,self.session.rules)
+        self.info.setPlainText("选中实例："+str(self.ident)+"\n"+json.dumps({"automatic":self.session.auto,"corrected":values,"object_count":len(objects),"selected_object":next((r for r in objects if r["id"]==self.ident),None) if self.session.rules["schema"]==2 and name==self.session.rules["objects"]["layer"] else None},ensure_ascii=False,indent=2))
         self.undo_button.setEnabled(bool(self.session.undo_stack));self.save_button.setEnabled(bool(self.session.actions))
     def edit(self,x,y):
         name=self.layer.currentData();mode=self.mode.currentData();z=self.session.layers[name]
