@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 1 / v0.1.0-dev
+科研图像自适应定量工作站 · Stage 1 / v0.2.0-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -28,3 +28,6 @@ All are candidates; reproducibility is not accuracy validation. No original expe
 6. Windows packaging and clean-system acceptance. No EXE yet.
 
 Research use only; not clinically validated.
+
+## 本地算法库与冻结版本
+详见 [算法库与项目锁定](docs/algorithm-library.md)。外部 ZIP 仅进入隔离区，不会自动执行。命令行运行锁定实验已实现；图形界面接入及实际 Windows 验收待完成。
