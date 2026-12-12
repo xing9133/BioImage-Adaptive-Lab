@@ -32,7 +32,7 @@ class DesktopSmoke(unittest.TestCase):
                 with patch("app.QFileDialog.getExistingDirectory",return_value=str(project)), patch("app.QMessageBox.question",return_value=QMessageBox.Yes):
                     w.choose_project()
                 self.assertEqual(w.project,project)
-                self.assertFalse(w.combo.isEnabled())
+                self.assertFalse(w.combo.isEnabled());self.assertFalse(w.category.isEnabled())
                 self.assertIn(pid[:12],w.project_status.text())
                 w.leave_project()
                 self.assertIsNone(w.project)
@@ -129,6 +129,30 @@ class DesktopSmoke(unittest.TestCase):
                 w.leave_project()
                 self.assertIsNone(w.local_frozen)
                 self.assertTrue(w.param_button.isEnabled())
+            finally:w.close()
+
+    def test_category_navigation_and_advanced_tools(self):
+        from app import ALGORITHM_GROUPS,ALGORITHM_LABELS
+        from specialist_packages import SPECS
+        from algorithms.seed import CATALOG
+        with tempfile.TemporaryDirectory() as t:
+            with patch("app.Registry",return_value=Registry(Path(t)/"registry")):w=Window()
+            try:
+                self.assertEqual(set(ALGORITHM_LABELS),set(CATALOG)|set(SPECS))
+                self.assertEqual(sum(map(len,ALGORITHM_GROUPS.values())),14)
+                for name,ids in ALGORITHM_GROUPS.items():
+                    w.category.setCurrentIndex(w.category.findData(name))
+                    self.assertIn(w.combo.currentData(),ids)
+                    visible={w.combo.itemData(i) for i in range(w.combo.count()) if not w.combo.view().isRowHidden(i)}
+                    self.assertEqual(visible,set(ids))
+                w.combo.setCurrentIndex(w.combo.findData("ihc_nuclear"))
+                self.assertEqual(w.category.currentData(),"免疫组化")
+                self.assertFalse(w.advanced_panel.isVisible())
+                w.show();self.app.processEvents()
+                w.advanced_toggle.setChecked(True);self.app.processEvents()
+                self.assertTrue(w.advanced_panel.isVisible())
+                w.busy(True);self.assertFalse(w.category.isEnabled());w.busy(False)
+                self.assertTrue(w.category.isEnabled())
             finally:w.close()
 
 if __name__=="__main__":unittest.main()

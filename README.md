@@ -1,5 +1,5 @@
 # BioImage Adaptive Lab
-科研图像自适应定量工作站 · Stage 5 / v0.5.10-dev
+科研图像自适应定量工作站 · Stage 5 / v0.6.0-dev
 
 CPU-first, offline-first, Windows desktop target. This project is independent of BioImage-Quant-Pro.
 
@@ -76,3 +76,4 @@ LC3红绿斑点及组织双标独立通道精修已接入主工作台（候选�
 七种二值Mask编辑器新增连续拖刷、多边形选区及撤销快捷键；实例编辑暂保留单击。
 Stage 5.8新增[本地专项独立参考验证](docs/specialist-validation.md)，先以CLI开放，真实独立标注仍待提供。
 主工作台新增专项独立验证窗口（标注目录、封存、评分与报告；标注使用独立工具）。
+Stage 6.1：五类实验导航、紧凑文件操作、可折叠高级工具与左侧滚动区；保留全部算法ID及冻结逻辑。

@@ -5,7 +5,7 @@ import numpy as np
 from pathlib import Path
 from PySide6.QtCore import Qt,QThread,Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox,QScrollArea,QSizePolicy,QToolButton)
 from engine import run_batch,sha
 from registry import Registry
 from algorithms.seed import CATALOG,rgb8
@@ -32,12 +32,29 @@ from specialist_selection import export_review_selected
 from specialist_freeze import freeze_local,get_local,list_local,lock_local,local_lock,run_locked_local
 from physical_scale import validate_scale
 
+ALGORITHM_GROUPS={
+    "细胞功能":("migration","invasion"),
+    "免疫荧光与定位":("fluorescence_mfi","nc","tissue_dual","tissue_cell_dual"),
+    "免疫组化":("ihc","ihc_nuclear","ihc_dab_area"),
+    "脂质代谢":("bodipy_droplets","filipin"),
+    "自噬及细胞形态":("tandem_lc3","mitochondria_network","microglia_morphology"),
+}
+ALGORITHM_LABELS={"migration":"Transwell 迁移","invasion":"Transwell 侵袭","nc":"蛋白核质比","ihc":"IHC H-score",
+    "fluorescence_mfi":"通用荧光 MFI","tissue_dual":"组织双标 · 区域关联","tissue_cell_dual":"组织双标 · 逐细胞候选",
+    "ihc_nuclear":"IHC 核阳性率","ihc_dab_area":"IHC 阳性面积 / IOD / AOD","bodipy_droplets":"BODIPY 脂滴",
+    "filipin":"Filipin 胆固醇","tandem_lc3":"mCherry-GFP-LC3","mitochondria_network":"MitoTracker 网络",
+    "microglia_morphology":"IBA1 单细胞形态"}
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
 QFrame#card { background:white; border:1px solid #dce5ed; border-radius:12px; }
 QLabel#heading { font-size:24px; font-weight:700; }
 QLabel#hint { color:#60758a; }
-QPushButton { background:white; border:1px solid #cbd8e3; border-radius:7px; padding:9px 15px; font-weight:600; }
+QPushButton,QToolButton { background:white; border:1px solid #cbd8e3; border-radius:7px; padding:6px 10px; font-weight:600; }
+QToolButton:checked { background:#e8f1f5; color:#167c83; }
+QScrollArea { border:0; background:transparent; }
+QLabel#section { color:#36536a; font-weight:700; font-size:13px; }
+QHeaderView::section { background:#edf3f7; color:#36536a; padding:6px; border:0; border-right:1px solid #dce5ed; }
+QTableWidget::item:selected,QListWidget::item:selected { background:#d4eae9; color:#16363d; }
 QPushButton:hover { background:#e8f1f5; }
 QPushButton#primary { background:#167c83; color:white; border:1px solid #167c83; }
 QPushButton:disabled { color:#8999a8; background:#e4e9ee; }
@@ -145,34 +162,44 @@ class Window(QMainWindow):
         self.registry=Registry()
         self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
-        central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(24,18,24,18); main.setSpacing(12)
+        central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(16,12,16,12); main.setSpacing(8)
         title=QLabel("BioImage Adaptive Lab"); title.setObjectName("heading"); main.addWidget(title)
         sub=QLabel("科研图像自适应定量工作站   /   本地离线 · CPU · 候选算法"); sub.setObjectName("hint"); main.addWidget(sub)
         top=QHBoxLayout(); main.addLayout(top)
-        self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); top.addWidget(self.lib)
-        self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);top.addWidget(self.adaptive)
-        self.project_button=QPushButton("打开 / 锁定实验项目"); self.project_button.clicked.connect(self.choose_project); top.addWidget(self.project_button)
-        self.match_button=QPushButton("匹配冻结算法");self.match_button.clicked.connect(self.match_project);top.addWidget(self.match_button)
-        self.unlock=QPushButton("返回候选预览"); self.unlock.clicked.connect(self.leave_project); top.addWidget(self.unlock)
-        self.project_status=QLabel("候选预览 · 未锁定项目"); self.project_status.setObjectName("hint"); top.addWidget(self.project_status,1)
+        self.project_button=QPushButton("打开 / 锁定项目"); self.project_button.clicked.connect(self.choose_project); top.addWidget(self.project_button)
+        self.unlock=QPushButton("退出项目"); self.unlock.clicked.connect(self.leave_project); top.addWidget(self.unlock)
+        self.project_status=QLabel("候选预览 · 未锁定项目"); self.project_status.setObjectName("hint"); self.project_status.setWordWrap(True); self.project_status.setMinimumWidth(0); top.addWidget(self.project_status,1)
+        self.advanced_toggle=QToolButton();self.advanced_toggle.setText("高级工具");self.advanced_toggle.setCheckable(True);top.addWidget(self.advanced_toggle)
+        self.advanced_panel=QWidget(); advanced=QHBoxLayout(self.advanced_panel);advanced.setContentsMargins(0,0,0,0);main.addWidget(self.advanced_panel)
+        self.lib=QPushButton("算法中心"); self.lib.clicked.connect(self.open_library); advanced.addWidget(self.lib)
+        self.adaptive=QPushButton("AI算法改进");self.adaptive.clicked.connect(self.open_adaptive);advanced.addWidget(self.adaptive)
+        self.match_button=QPushButton("匹配冻结算法");self.match_button.clicked.connect(self.match_project);advanced.addWidget(self.match_button)
+        advanced.addStretch(1);self.advanced_panel.hide();self.advanced_toggle.toggled.connect(self.advanced_panel.setVisible)
         split=QSplitter(Qt.Horizontal); main.addWidget(split,1)
         left=QFrame(); left.setObjectName("card"); ll=QVBoxLayout(left); ll.setContentsMargins(16,16,16,16)
         ll.addWidget(QLabel("01  导入原始图片"))
-        self.add=QPushButton("＋ 添加图片"); self.add.clicked.connect(self.choose); ll.addWidget(self.add)
-        self.clear=QPushButton("清空列表"); self.clear.clicked.connect(self.reset); ll.addWidget(self.clear)
-        self.list=QListWidget(); self.list.currentRowChanged.connect(self.preview); ll.addWidget(self.list,1)
+        file_actions=QHBoxLayout();ll.addLayout(file_actions)
+        self.add=QPushButton("＋ 添加图片"); self.add.clicked.connect(self.choose); file_actions.addWidget(self.add,1)
+        self.clear=QPushButton("清空"); self.clear.clicked.connect(self.reset); file_actions.addWidget(self.clear)
+        self.list=QListWidget();self.list.setMinimumHeight(110);self.list.currentRowChanged.connect(self.preview); ll.addWidget(self.list,1)
+        self.file_count=QLabel("尚未导入图片");self.file_count.setObjectName("hint");ll.addWidget(self.file_count)
         ll.addWidget(QLabel("02  选择专项算法"))
+        self.category=QComboBox();self.category.addItem("全部实验类别","all")
+        for name in ALGORITHM_GROUPS:self.category.addItem(name,name)
+        ll.addWidget(self.category)
         self.combo=QComboBox()
-        for k,v in CATALOG.items(): self.combo.addItem(v["name"],k)
-        for k,v in SPECS.items(): self.combo.addItem(v["name"]+" · 候选",k)
+        for k in (*CATALOG,*SPECS):self.combo.addItem(ALGORITHM_LABELS[k],k)
+        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon);self.combo.setMinimumContentsLength(12)
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
+        self.category.currentIndexChanged.connect(self.filter_algorithms)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
-        self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);ll.addWidget(self.param_button)
-        self.scale_button=QPushButton("物理尺度校准");self.scale_button.clicked.connect(self.calibrate_scale);ll.addWidget(self.scale_button)
-        self.one=QPushButton("预分析当前图片"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
+        calibration=QHBoxLayout();ll.addLayout(calibration)
+        self.param_button=QPushButton("校准参数");self.param_button.clicked.connect(self.calibrate_specialist);calibration.addWidget(self.param_button)
+        self.scale_button=QPushButton("物理尺度");self.scale_button.clicked.connect(self.calibrate_scale);calibration.addWidget(self.scale_button)
+        self.one=QPushButton("单图预分析"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
         self.start=QPushButton("批量分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
         self.bar=QProgressBar(); self.bar.setRange(0,100); ll.addWidget(self.bar)
-        split.addWidget(left)
+        self.left_scroll=QScrollArea();self.left_scroll.setWidgetResizable(True);self.left_scroll.setWidget(left);self.left_scroll.setMinimumWidth(250);self.left_scroll.setMaximumWidth(450);split.addWidget(self.left_scroll)
         center=QWidget(); cl=QVBoxLayout(center); cl.setContentsMargins(8,0,0,0)
         cl.addWidget(QLabel("03  原图 / 分割结果"))
         tools=QHBoxLayout(); cl.addLayout(tools)
@@ -197,18 +224,19 @@ class Window(QMainWindow):
             view=ImagePane(); view.cameraChanged.connect(self.sync_camera)
             l.addWidget(view,1); images.addWidget(w); self.views.append(view)
         result_header=QHBoxLayout();cl.addLayout(result_header)
-        result_header.addWidget(QLabel("04  视野级定量结果（需人工复核）"),1)
+        result_header.addWidget(QLabel("04  视野定量结果"),1)
+        result_actions=QHBoxLayout();cl.addLayout(result_actions)
         self.correct=QPushButton("人工精修");self.correct.setEnabled(False)
-        self.correct.clicked.connect(self.open_correction);result_header.addWidget(self.correct)
+        self.correct.clicked.connect(self.open_correction);result_actions.addWidget(self.correct)
         self.review=QPushButton("导出AI复核包");self.review.setEnabled(False)
-        self.review.clicked.connect(self.open_review);result_header.addWidget(self.review)
+        self.review.clicked.connect(self.open_review);result_actions.addWidget(self.review)
         self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
-        self.export_results.clicked.connect(self.open_results);result_header.addWidget(self.export_results)
+        self.export_results.clicked.connect(self.open_results);result_actions.addWidget(self.export_results);result_actions.addStretch(1)
         self.validation_button=QPushButton("独立验证");self.validation_button.setEnabled(False);self.validation_button.clicked.connect(self.open_validation);result_header.addWidget(self.validation_button)
         self.freeze_button=QPushButton("审核冻结");self.freeze_button.setEnabled(False);self.freeze_button.clicked.connect(self.freeze_specialist);result_header.addWidget(self.freeze_button)
         self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
-        split.addWidget(center); split.setSizes([300,920]); self.info()
+        split.addWidget(center);split.setStretchFactor(0,0);split.setStretchFactor(1,1);split.setSizes([300,920]); self.info()
     def open_validation(self):
         if not self.root or self.result_kind not in SPECS or self.single_preview:return
         try:
@@ -344,9 +372,27 @@ class Window(QMainWindow):
     def leave_project(self):
         self.reset(); self.project=None; self.local_frozen=None; self.combo.setEnabled(True); self.info()
         self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
+    def filter_algorithms(self,*args):
+        group=self.category.currentData()
+        allowed=set(ALGORITHM_LABELS) if group=="all" else set(ALGORITHM_GROUPS[group])
+        if self.combo.currentData() not in allowed:
+            first=next(i for i in range(self.combo.count()) if self.combo.itemData(i) in allowed)
+            self.combo.setCurrentIndex(first)
+        for i in range(self.combo.count()):self.combo.view().setRowHidden(i,self.combo.itemData(i) not in allowed)
+    def sync_category(self,kind):
+        group=self.category.currentData()
+        if group!="all" and kind not in ALGORITHM_GROUPS[group]:
+            name=next(n for n,ids in ALGORITHM_GROUPS.items() if kind in ids)
+            self.category.blockSignals(True);self.category.setCurrentIndex(self.category.findData(name));self.category.blockSignals(False)
+        group=self.category.currentData();allowed=set(ALGORITHM_LABELS) if group=="all" else set(ALGORITHM_GROUPS[group])
+        for i in range(self.combo.count()):self.combo.view().setRowHidden(i,self.combo.itemData(i) not in allowed)
     def info(self):
         kind=self.combo.currentData()
+        self.sync_category(kind)
+        self.category.setEnabled(not self.project)
+        self.unlock.setEnabled(bool(self.project))
         if kind in SPECS:
+            self.start.setEnabled(True);self.one.setEnabled(True)
             scope_cn={
                 "ihc_nuclear":"H-DAB核阳性分类；固定阳性阈值。",
                 "ihc_dab_area":"H-DAB阳性面积及光密度代理；组织区域需复核。",
@@ -376,20 +422,22 @@ class Window(QMainWindow):
         x=CATALOG[kind]
         if self.project:
             try: x=json.loads(self.registry.get(self.registry.project_lock(self.project)["package_id"])["manifest"])
-            except Exception: pass
+            except Exception as e:
+                self.scope.setText("冻结版本无法读取；禁止使用其他版本代替。");self.scope.setToolTip(str(e));self.start.setEnabled(False);self.one.setEnabled(False);return
+        self.start.setEnabled(True);self.one.setEnabled(True)
         self.scope.setText(x["scope"]+"\n"+x["warning"])
         if hasattr(self,"channel"):
             self.channel.setEnabled(self.combo.currentData()=="nc")
             if self.combo.currentData()!="nc": self.channel.setCurrentIndex(0)
             if self.result_kind and self.result_kind!=self.combo.currentData(): self.clear_results()
     def reset(self):
-        self.paths=[]; self.list.clear(); self.clear_results(); self.cached_index=-1; self.cached_original=None
+        self.paths=[]; self.list.clear(); self.file_count.setText("尚未导入图片"); self.clear_results(); self.cached_index=-1; self.cached_original=None
         for v in self.views: v.set_image(None,"请选择图片")
         self.fit_views()
     def choose(self):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
-        self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
+        self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.file_count.setText(f"已导入 {len(self.paths)} 张图片"); self.list.setCurrentRow(0)
     def open_results(self):
         if not self.root:return
         try:
@@ -515,8 +563,9 @@ class Window(QMainWindow):
         self.launch(single=True)
 
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
-        if self.project:self.combo.setEnabled(False)
+        for x in (self.add,self.clear,self.combo,self.category,self.start,self.one,self.lib,self.adaptive,self.project_button,self.match_button,self.unlock,self.param_button,self.scale_button):x.setEnabled(not yes)
+        if self.project:self.combo.setEnabled(False);self.category.setEnabled(False)
+        self.unlock.setEnabled(not yes and bool(self.project))
         if self.project:
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
         self.validation_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
