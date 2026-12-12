@@ -16,7 +16,9 @@ class CustomRequestDialog(QDialog):
         self.experiment=field("实验类型与目标","例如：组织IBA1阳性细胞内BODIPY脂滴定量",65)
         self.channels=field("原始图像及通道含义","例如：R=IBA1，G=BODIPY，B=DAPI；不能猜测通道",65)
         self.conditions=field("采集与统计条件","倍率/像素尺寸、组织或细胞、ROI、阈值规则、独立重复单位及排除标准",70)
-        self.metrics=field("指标（每行：英文ID | 单位 | 定义与分母）","droplets_per_cell | count/cell | 每个有效IBA1阳性细胞的脂滴数",100)
+        self.advanced_metrics=QCheckBox("使用精确指标ID及单位（可选高级模式）");layout.addWidget(self.advanced_metrics)
+        self.metrics=field("需要检测的指标","例如：每个IBA1阳性细胞的脂滴数量、脂滴总面积及平均面积",100)
+        self.advanced_metrics.toggled.connect(lambda checked:self.metrics.setPlaceholderText("droplets_per_cell | count/cell | 每个有效IBA1阳性细胞的脂滴数" if checked else "例如：每个IBA1阳性细胞的脂滴数量、脂滴总面积及平均面积"))
         line=QHBoxLayout();layout.addLayout(line)
         search=QPushButton("检查本地指标覆盖");search.clicked.connect(self.search);line.addWidget(search)
         line.addStretch()
@@ -32,10 +34,15 @@ class CustomRequestDialog(QDialog):
         existing=QPushButton("打开外部算法审核 / 冻结复用");existing.clicked.connect(self.open_external);bottom.addWidget(existing)
         close=QPushButton("关闭");close.clicked.connect(self.reject);bottom.addWidget(close)
     def need(self):
-        return validate_need(self.experiment.toPlainText(),self.channels.toPlainText(),self.conditions.toPlainText(),self.metrics.toPlainText())
+        text=self.metrics.toPlainText()
+        return validate_need(self.experiment.toPlainText(),self.channels.toPlainText(),self.conditions.toPlainText(),text,metric_intent=None if self.advanced_metrics.isChecked() else text)
     def search(self):
         try:
-            rows=candidates(self.registry,self.need())
+            need=self.need()
+            if not need["metric_contract_confirmed"]:
+                self.results.setPlainText("中文需求尚无确认的指标ID及单位，无法做精确覆盖检索。可直接导出协作包让ChatGPT整理指标；或切换高级模式输入确认后的指标ID。")
+                return
+            rows=candidates(self.registry,need)
             intro="仅按英文指标ID和单位精确匹配，不代表实验协议相同；原有四种历史算法仍需在主界面人工核对。"
             lines=[intro]
             for r in rows:
@@ -52,7 +59,7 @@ class CustomRequestDialog(QDialog):
             dest,_=QFileDialog.getSaveFileName(self,"保存开发协作包","custom-analysis-request.zip","ZIP (*.zip)")
             if not dest:return
             export_request(need,paths,dest)
-            QMessageBox.information(self,"已导出","请自行打开ChatGPT网页，上传此ZIP，要求按CHATGPT_REQUEST.txt创建候选算法ZIP。再返回外部算法审核入口导入。无自动上传。")
+            QMessageBox.information(self,"已导出","请自行打开ChatGPT网页，上传此ZIP，要求按CHATGPT_REQUEST.txt整理并确认指标后创建候选算法ZIP。再返回外部算法审核入口导入。无自动上传。")
         except Exception as e:QMessageBox.warning(self,"导出失败",str(e))
     def open_external(self):
         from extension_dialog import ExtensionDialog

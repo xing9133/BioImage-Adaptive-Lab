@@ -27,3 +27,16 @@ class RequestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p=export_request(need,[],Path(t)/"request.zip")
             with zipfile.ZipFile(p) as z:self.assertEqual(json.loads(z.read("request.json"))["samples"],[])
+
+    def test_natural_language_contract_unconfirmed(self):
+        from custom_request import PROMPT
+        need=validate_need("组织脂滴","R=IBA1 G=BODIPY B=DAPI","核周ROI","",metric_intent="每个细胞脂滴数量与面积")
+        self.assertFalse(need["metric_contract_confirmed"])
+        self.assertEqual(need["metrics"],{})
+        self.assertFalse(metric_coverage(need,{})["complete"])
+        with tempfile.TemporaryDirectory() as t:
+            p=export_request(need,[],Path(t)/"request.zip")
+            with zipfile.ZipFile(p) as z:
+                data=json.loads(z.read("request.json"))
+                self.assertEqual(data["metric_intent"],"每个细胞脂滴数量与面积")
+                self.assertIn("等待用户明确确认",z.read("CHATGPT_REQUEST.txt").decode())
