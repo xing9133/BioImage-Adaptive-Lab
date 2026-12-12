@@ -6,31 +6,16 @@ from pathlib import Path
 from PySide6.QtCore import Qt,QThread,Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox,QScrollArea,QSizePolicy,QToolButton)
-from engine import run_batch,sha
 from registry import Registry
-from algorithms.seed import CATALOG,rgb8
-from viewer import ImagePane,channel_view,compose_mask,read_mask
-from correction_dialog import CorrectionDialog
-from nc_correction_dialog import NCCorrectionDialog
-from review_bundle import export_review,list_revisions
-from result_dialog import ResultSelectionDialog
-from adaptive_dialog import AdaptiveDialog
-from matching import match_frozen,PROTOCOLS
-from extension_dialog import ExtensionDialog
+from viewer import ImagePane,channel_view,compose_mask,read_mask,qimage
 from specialist_packages import SPECS
-from specialist_parameters import StarterParameters
-from specialist_local import run_local,export_local_summary,export_local_review
-from specialist_validation_dialog import SpecialistValidationDialog
-from specialist_measure import SUPPORTED as SPECIALIST_CORRECTIONS
-from specialist_correction_dialog import SpecialistCorrectionDialog
-from specialist_instance_dialog import InstanceCorrectionDialog
-from specialist_channel_dialog import ChannelCorrectionDialog
-from cell_class_dialog import CellClassDialog,HScoreDialog
-from specialist_channel_measure import KINDS as CHANNEL_CORRECTIONS
-from specialist_instance_measure import KINDS as INSTANCE_CORRECTIONS
-from specialist_selection import export_review_selected
-from specialist_freeze import freeze_local,get_local,list_local,lock_local,local_lock,run_locked_local
 from physical_scale import validate_scale
+from workspace_metadata import CATALOG
+from workspace_preview import rgb8,sha,file_signature
+
+SPECIALIST_CORRECTIONS={'fluorescence_mfi','filipin','ihc_dab_area','mitochondria_network','microglia_morphology'}
+CHANNEL_CORRECTIONS={'tandem_lc3','tissue_dual'}
+INSTANCE_CORRECTIONS={'bodipy_droplets','ihc_nuclear'}
 
 ALGORITHM_GROUPS={
     "细胞功能":("migration","invasion"),
@@ -71,12 +56,15 @@ class Worker(QThread):
         try:
             callback=lambda i,n,r:self.progress.emit(i,n,r)
             if self.project and self.kind in SPECS:
+                from specialist_freeze import run_locked_local
                 root,rows=run_locked_local(self.registry,self.project,self.files,callback)
             elif self.project:
                 root,rows=self.registry.run_project(self.project,self.files,callback)
             elif self.kind in SPECS:
+                from specialist_local import run_local
                 root,rows=run_local(self.kind,self.files,self.dest,self.params,callback,scale=self.scale)
             else:
+                from engine import run_batch
                 root,rows=run_batch(self.kind,self.files,self.dest,callback)
             self.done.emit(root,rows)
         except Exception as e: self.failed.emit(str(e))
@@ -103,9 +91,12 @@ class LibraryDialog(QDialog):
         for label,fn in [("登记内置算法",self.capture),("导入 ZIP",self.import_package),("导出 ZIP",self.export_package),
                          ("人工确认并冻结",self.freeze),("设为新项目默认",self.activate)]:
             button=QPushButton(label); button.clicked.connect(fn); line.addWidget(button)
-        external=QPushButton("外部专项源码审核");external.clicked.connect(lambda:ExtensionDialog(self.registry,self).exec());layout.addWidget(external)
+        external=QPushButton("外部专项源码审核");external.clicked.connect(self.open_external);layout.addWidget(external)
         close=QPushButton("完成"); close.clicked.connect(self.accept); layout.addWidget(close)
         self.refresh()
+    def open_external(self):
+        from extension_dialog import ExtensionDialog
+        ExtensionDialog(self.registry,self).exec()
     def selected(self):
         i=self.table.currentRow()
         if i<0 or i>=len(self.packages): raise ValueError("请选择一个算法包")
@@ -162,6 +153,7 @@ class Window(QMainWindow):
         self.registry=Registry()
         self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
+        self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
         central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(16,12,16,12); main.setSpacing(8)
         title=QLabel("BioImage Adaptive Lab"); title.setObjectName("heading"); main.addWidget(title)
         sub=QLabel("科研图像自适应定量工作站   /   本地离线 · CPU · 候选算法"); sub.setObjectName("hint"); main.addWidget(sub)
@@ -241,15 +233,18 @@ class Window(QMainWindow):
         if not self.root or self.result_kind not in SPECS or self.single_preview:return
         try:
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            from specialist_validation_dialog import SpecialistValidationDialog
             SpecialistValidationDialog(self.root,sources,self).exec()
         except Exception as e:QMessageBox.warning(self,"独立验证",str(e))
     def open_adaptive(self):
+        from adaptive_dialog import AdaptiveDialog
         AdaptiveDialog(self.registry,self).exec()
     def open_library(self):
         LibraryDialog(self.registry,self).exec()
     def calibrate_specialist(self):
         kind=self.combo.currentData()
         if kind not in SPECS or self.project:return False
+        from specialist_parameters import StarterParameters
         d=StarterParameters(kind,self)
         if kind in self.specialist_params:
             for key,value in self.specialist_params[kind].items():
@@ -284,11 +279,13 @@ class Window(QMainWindow):
         try:
             note,ok=QInputDialog.getMultiLineText(self,"审核后冻结","请记录盲法校准、人工参考标注、适用条件和局限。冻结仅锁定技术版本，不证明生物学准确性。")
             if not ok:return
+            from specialist_freeze import freeze_local
             fid=freeze_local(self.registry,self.root,note)
             self.status.setText("已冻结专项版本："+fid[:12]+"；可通过匹配冻结算法选择并锁定实验项目。")
         except Exception as e:QMessageBox.warning(self,"冻结专项",str(e))
 
     def select_local_frozen(self,kind):
+        from specialist_freeze import list_local
         records=list_local(self.registry,kind)
         items=[r for r in records if r["compatible"]]
         if not items:
@@ -301,6 +298,7 @@ class Window(QMainWindow):
         return record
 
     def enter_local_project(self,folder,lock,keep_images=False):
+        from specialist_freeze import get_local
         record=get_local(self.registry,lock["freeze_id"])
         if keep_images:self.clear_results()
         else:self.reset()
@@ -322,10 +320,12 @@ class Window(QMainWindow):
                 if not record:return
                 folder=QFileDialog.getExistingDirectory(self,"选择独立专项实验目录")
                 if not folder:return
+                from specialist_freeze import lock_local
                 lock=lock_local(self.registry,record["freeze_id"],folder)
                 self.enter_local_project(folder,lock,True)
             except Exception as e:QMessageBox.warning(self,"匹配专项",str(e))
             return
+        from matching import match_frozen,PROTOCOLS
         if QMessageBox.question(self,"确认适用条件",PROTOCOLS[kind]+"\n确认以上实验及成像条件一致？软件不能自动判断生物学通道含义。")!=QMessageBox.Yes:return
         try:
             result=match_frozen(self.registry,kind,self.paths,True)
@@ -351,6 +351,7 @@ class Window(QMainWindow):
         try:
             folder=Path(folder)
             if (folder/"specialist-lock.json").exists():
+                from specialist_freeze import local_lock
                 self.enter_local_project(folder,local_lock(self.registry,folder));return
             if (folder/"algorithm-lock.json").exists():
                 lock=self.registry.project_lock(folder)
@@ -359,6 +360,7 @@ class Window(QMainWindow):
                 if kind in SPECS:
                     record=self.select_local_frozen(kind)
                     if not record:return
+                    from specialist_freeze import lock_local
                     self.enter_local_project(folder,lock_local(self.registry,record["freeze_id"],folder));return
                 pid=self.registry.active(kind)
                 m=json.loads(self.registry.get(pid)["manifest"])
@@ -431,7 +433,7 @@ class Window(QMainWindow):
             if self.combo.currentData()!="nc": self.channel.setCurrentIndex(0)
             if self.result_kind and self.result_kind!=self.combo.currentData(): self.clear_results()
     def reset(self):
-        self.paths=[]; self.list.clear(); self.file_count.setText("尚未导入图片"); self.clear_results(); self.cached_index=-1; self.cached_original=None
+        self.paths=[]; self.list.clear(); self.file_count.setText("尚未导入图片"); self.clear_results(); self.cached_index=-1; self.cached_original=None;self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
         for v in self.views: v.set_image(None,"请选择图片")
         self.fit_views()
     def choose(self):
@@ -442,6 +444,7 @@ class Window(QMainWindow):
         if not self.root:return
         try:
             sources={r["folder"]:self.paths[i] for r,i in zip(self.rows,self.result_indices)}
+            from result_dialog import ResultSelectionDialog
             d=ResultSelectionDialog(self.root,sources,self,specialist=self.result_kind in SPECS)
             if d.exec() and d.saved_path:self.status.setText("视野汇总已保存："+str(d.saved_path))
         except Exception as e:QMessageBox.warning(self,"结果导出",str(e))
@@ -452,6 +455,7 @@ class Window(QMainWindow):
         row=self.rows[self.result_indices.index(i)]
         folder=row["folder"]
         try:
+            from review_bundle import export_review,list_revisions
             versions=list_revisions(self.root,folder)
             revision=None
             if versions:
@@ -464,7 +468,10 @@ class Window(QMainWindow):
             if QMessageBox.question(self,"确认本地导出","复核包包含原始图片字节、Mask、源码、数据及可选人工审核记录。原图可能包含显微镜元数据。软件不会自动上传；请在发送给第三方前检查隐私。是否继续？")!=QMessageBox.Yes:return
             path,_=QFileDialog.getSaveFileName(self,"保存ChatGPT复核包","BioImage-review.zip","ZIP (*.zip)")
             if not path:return
-            out=export_review_selected(self.paths[i],self.root,folder,path,question,revision) if self.result_kind in SPECS else export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
+            if self.result_kind in SPECS:
+                from specialist_selection import export_review_selected
+                out=export_review_selected(self.paths[i],self.root,folder,path,question,revision)
+            else:out=export_review(self.paths[i],self.root,folder,path,question,revision,registry=self.registry)
             self.status.setText("复核包已保存："+str(out)+" · 请自行上传到ChatGPT")
         except Exception as e:QMessageBox.warning(self,"复核包导出",str(e))
 
@@ -483,7 +490,21 @@ class Window(QMainWindow):
         i=self.list.currentRow()
         if not self.can_correct():return
         try:
-            cls=HScoreDialog if self.result_kind=='ihc' else CellClassDialog if self.result_kind=='tissue_cell_dual' else ChannelCorrectionDialog if self.result_kind in CHANNEL_CORRECTIONS else InstanceCorrectionDialog if self.result_kind in INSTANCE_CORRECTIONS else SpecialistCorrectionDialog if self.result_kind in SPECIALIST_CORRECTIONS else NCCorrectionDialog if self.result_kind=="nc" else CorrectionDialog
+            kind=self.result_kind
+            if kind=='ihc':
+                from cell_class_dialog import HScoreDialog as cls
+            elif kind=='tissue_cell_dual':
+                from cell_class_dialog import CellClassDialog as cls
+            elif kind in CHANNEL_CORRECTIONS:
+                from specialist_channel_dialog import ChannelCorrectionDialog as cls
+            elif kind in INSTANCE_CORRECTIONS:
+                from specialist_instance_dialog import InstanceCorrectionDialog as cls
+            elif kind in SPECIALIST_CORRECTIONS:
+                from specialist_correction_dialog import SpecialistCorrectionDialog as cls
+            elif kind=='nc':
+                from nc_correction_dialog import NCCorrectionDialog as cls
+            else:
+                from correction_dialog import CorrectionDialog as cls
             d=cls(self.paths[i],self.root,self.rows[self.result_indices.index(i)],self)
             if d.exec() and d.saved_path:self.status.setText("人工修正版已另存："+str(d.saved_path)+"；自动结果未覆盖")
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
@@ -515,15 +536,25 @@ class Window(QMainWindow):
 
     def preview(self,i):
         if i<0 or i>=len(self.paths):return
-        if self.cached_index!=i:
+        try:signature=file_signature(self.paths[i])
+        except OSError:signature=None
+        if self.cached_index!=i or signature!=self.cached_signature or self.cached_original is None:
+            changed=self.cached_index!=i
             self.cached_index=i; self.cached_original=None; self.cached_result=None
-            self.fit_views()
-            try:self.cached_original=rgb8(self.paths[i])
-            except Exception as e:self.status.setText("图像不能用于当前RGB8分析："+str(e))
+            self.cached_signature=None;self.display_key=None;self.display_base=None;self.display_qimage=None
+            if changed:self.fit_views()
+            try:
+                self.cached_original=rgb8(self.paths[i])
+                if file_signature(self.paths[i])!=signature:raise ValueError("图像读取期间发生变化")
+                self.cached_signature=signature
+            except Exception as e:
+                self.cached_original=None
+                self.status.setText("图像不能用于当前RGB8分析："+str(e))
         self.cached_result=None
         if self.root and i in self.result_indices:
             j=self.result_indices.index(i); row=self.rows[j]; folder=self.root/row["folder"]
             try:
+                if self.cached_original is None:raise ValueError("原图不可用")
                 if row.get("status")!="OK":raise ValueError(row.get("error","分析未完成"))
                 if row.get("input_sha256")!=sha(self.paths[i]):raise ValueError("原图已变更，请重新分析")
                 if self.result_kind in SPECS:
@@ -540,11 +571,15 @@ class Window(QMainWindow):
         if a is None:
             for pane in self.views:pane.set_image(None,"请选择兼容的 RGB8 图片")
             return
-        base=channel_view(a,self.channel.currentData())
-        self.views[0].set_image(base)
+        channel=self.channel.currentData();key=(id(a),channel)
+        if self.display_key!=key:
+            self.display_base=a if channel=="RGB" else channel_view(a,channel)
+            self.display_qimage=qimage(self.display_base);self.display_key=key
+        base=self.display_base
+        self.views[0].set_qimage(self.display_qimage)
         mode=self.mode.currentData()
         self.opacity.setEnabled(mode=="mask")
-        if mode=="original": self.views[1].set_image(base); return
+        if mode=="original": self.views[1].set_qimage(self.display_qimage); return
         if self.cached_result is None:
             self.views[1].set_image(None,"尚未分析当前图片"); return
         overlay,mask=self.cached_result
@@ -597,10 +632,13 @@ class Window(QMainWindow):
         try:(root/"run-purpose.json").write_text(json.dumps({"purpose":purpose}),encoding="utf-8")
         except OSError as e:self.status.setText(str(e))
         keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","folder") and not k.endswith("_sha256")))
-        self.table.setColumnCount(len(keys)); self.table.setHorizontalHeaderLabels(keys); self.table.setRowCount(len(rows))
-        for i,row in enumerate(rows):
-            for j,k in enumerate(keys):
-                v=row.get(k); self.table.setItem(i,j,QTableWidgetItem(f"{v:.4f}" if isinstance(v,float) else str(v) if v is not None else "—"))
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setColumnCount(len(keys)); self.table.setHorizontalHeaderLabels(keys); self.table.setRowCount(len(rows))
+            for i,row in enumerate(rows):
+                for j,k in enumerate(keys):
+                    v=row.get(k); self.table.setItem(i,j,QTableWidgetItem(f"{v:.4f}" if isinstance(v,float) else str(v) if v is not None else "—"))
+        finally:self.table.setUpdatesEnabled(True)
         self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功 · {root}")
         self.cached_index=-1; self.preview(self.list.currentRow())
     def fail(self,msg):

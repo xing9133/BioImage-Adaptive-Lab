@@ -23,7 +23,12 @@ def compose_mask(a, mask, kind, opacity):
         if mask.ndim!=2: raise ValueError("Invalid binary mask")
         regions=[(mask>0,(40,230,130))]
     for selected,color in regions:
-        out[selected]=np.rint(out[selected]*(1-opacity)+np.asarray(color)*opacity).astype(np.uint8)
+        # LUT is mathematically identical to the prior float expression, but avoids
+        # allocating an N x 3 floating-point temporary for every opacity update.
+        values=np.arange(256,dtype=np.float64)
+        for ch,c in enumerate(color):
+            lut=np.rint(values*(1-opacity)+c*opacity).astype(np.uint8)
+            plane=out[:,:,ch];plane[selected]=lut[plane[selected]]
     return out
 
 def qimage(a):
@@ -48,6 +53,11 @@ class ImagePane(QWidget):
     def set_image(self,a=None,message="尚未分析"):
         self.image=qimage(a) if a is not None else None
         self.message=message; self.update()
+
+    def set_qimage(self,image,message="尚未分析"):
+        # QImage implicit sharing is safe: rendering never modifies its pixels.
+        self.image=QImage(image) if image is not None else None
+        self.message=message;self.update()
 
     def set_camera(self,zoom,cx,cy):
         self.zoom=max(1.,min(20.,float(zoom)))
