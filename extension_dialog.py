@@ -179,7 +179,8 @@ class ExtensionDialog(QDialog):
     def preview(self):
         if not self.last_result:return
         root,rows=self.last_result
-        SpecialistPreview(root,rows,self.trial_paths,self).exec()
+        meta=json.loads((root/'trial.json').read_text(encoding='utf-8'))
+        SpecialistPreview(root,rows,self.trial_paths,self,layers=meta['manifest'].get('layers',{})).exec()
     def failed(self,msg):
         self.status.setText("试运行失败："+msg);QMessageBox.warning(self,"试运行失败",msg)
     def finished(self):

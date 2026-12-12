@@ -233,6 +233,7 @@ class Window(QMainWindow):
         result_actions=QHBoxLayout();cl.addLayout(result_actions)
         self.correct=QPushButton("人工精修");self.correct.setEnabled(False)
         self.correct.clicked.connect(self.open_correction);result_actions.addWidget(self.correct)
+        self.layers_button=QPushButton("分层预览");self.layers_button.setEnabled(False);self.layers_button.setVisible(False);self.layers_button.clicked.connect(self.open_layers);result_actions.addWidget(self.layers_button)
         self.review=QPushButton("导出AI复核包");self.review.setEnabled(False)
         self.review.clicked.connect(self.open_review);result_actions.addWidget(self.review)
         self.export_results=QPushButton("结果导出");self.export_results.setEnabled(False)
@@ -507,6 +508,13 @@ class Window(QMainWindow):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.file_count.setText(f"已导入 {len(self.paths)} 张图片"); self.list.setCurrentRow(0)
+    def open_layers(self):
+        if self.result_kind!=EXTERNAL_KIND or not self.external_frozen or not self.root:return
+        try:
+            from specialist_preview import SpecialistPreview
+            layers=self.external_frozen['manifest'].get('layers',{})
+            if layers:SpecialistPreview(self.root,self.rows,[self.paths[i] for i in self.result_indices],self,layers=layers).exec()
+        except Exception as e:QMessageBox.warning(self,'分层预览',str(e))
     def open_results(self):
         if not self.root:return
         try:
@@ -593,6 +601,7 @@ class Window(QMainWindow):
         except Exception as e:QMessageBox.warning(self,"人工精修",str(e))
 
     def clear_results(self):
+        if hasattr(self,'layers_button'):self.layers_button.setVisible(False);self.layers_button.setEnabled(False)
         if hasattr(self,"correct"):self.correct.setEnabled(False)
         if hasattr(self,"review"):self.review.setEnabled(False)
         if hasattr(self,"export_results"):self.export_results.setEnabled(False)
@@ -644,6 +653,8 @@ class Window(QMainWindow):
                     if sha(folder/"overlay.png")!=row["overlay_sha256"] or sha(folder/"mask.png")!=row["mask_sha256"]:raise ValueError("专项结果文件已变更")
                 self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
             except Exception as e:self.status.setText("无法显示分析结果："+str(e))
+        layer_available=bool(self.result_kind==EXTERNAL_KIND and self.external_frozen and self.external_frozen["manifest"].get("layers") and self.root)
+        self.layers_button.setVisible(layer_available);self.layers_button.setEnabled(layer_available and not (self.worker and self.worker.isRunning()))
         self.correct.setEnabled(self.can_correct() and not (self.worker and self.worker.isRunning()))
         self.review.setEnabled(self.cached_result is not None and not (self.worker and self.worker.isRunning()) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
         self.render_views()
@@ -689,6 +700,7 @@ class Window(QMainWindow):
             self.match_button.setEnabled(False);self.param_button.setEnabled(False);self.scale_button.setEnabled(False)
         self.validation_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
         self.freeze_button.setEnabled(not yes and bool(self.root) and self.result_kind in SPECS and not self.project and not self.single_preview and bool(self.rows) and all(r["status"]=="OK" for r in self.rows))
+        if hasattr(self,"layers_button"):self.layers_button.setEnabled(not yes and bool(self.root) and self.result_kind==EXTERNAL_KIND and bool(self.external_frozen and self.external_frozen["manifest"].get("layers")))
         if hasattr(self,"correct"):self.correct.setEnabled(not yes and self.can_correct())
         if hasattr(self,"review"):self.review.setEnabled(not yes and self.cached_result is not None and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))
         if hasattr(self,"export_results"):self.export_results.setEnabled(not yes and bool(self.root) and (self.result_kind!=EXTERNAL_KIND or (len(self.rows)==len(self.job_indices) and all(r["status"]=="OK" for r in self.rows))))

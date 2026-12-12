@@ -6,3 +6,4 @@
 参数表：AI可另给parameters.json，源码SHA256必须与隔离包一致；仅接受最多64项有限整数/数值的名称、单位、说明、上下限、候选默认值。外部窗口导入后在当前会话自动生成可滚动表单；实际校准值在冻结记录中永久保存。未提供表则沿用原JSON输入。参数表不是代码，不自动执行；跨参数约束仍由候选算法隔离验证。
 ## V2 多标签结果协议
 manifest schema=2，保留旧字段并新增layers字典（1–4个具名层，名称小写ASCII字母开头，最多32字符；每层恰含type: binary或instances及description）。analyze仍接受RGB8，返回summary、objects、mask及layers字典，独立二值层uint8 0/255、实例层int32非负（0背景，ID≤100000，最多10000个ID），均与原图同尺寸。总标签原始字节≤24MiB、输出≤40MiB；实例关系及跨层对象匹配由算法定义，协议不保证生物学正确。V2专用镜像 bioimage-external-runner:2，构建命令 docker build -t bioimage-external-runner:2 sandbox_v2。旧V1镜像不重建、不替换。各层以无pickle的NPY及SHA256保存，冻结验证、导出与复核均核验。尚无通用重算功能。
+分层预览：隔离试运行查看结果或主工作台分层预览按钮，选择主轮廓、具名层、原图边界/独立标签/纯前景。标签颜色仅标识实例，不表示荧光强度。读取校验文件哈希、形状、类型与ID范围；不修改定量。ChatGPT协作提示支持V1/V2选择。
