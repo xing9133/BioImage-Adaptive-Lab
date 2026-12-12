@@ -1,0 +1,102 @@
+"""Display-only synchronized microscopy viewer. Never alters measured pixels."""
+import numpy as np
+from PySide6.QtCore import Qt, QRectF, QPointF, Signal
+from PySide6.QtGui import QImage, QPainter, QColor
+from PySide6.QtWidgets import QWidget
+from PIL import Image
+
+CHANNELS = {"RGB": (1,1,1), "R": (1,0,0), "G": (0,1,0), "B": (0,0,1),
+            "RG": (1,1,0), "RB": (1,0,1), "GB": (0,1,1)}
+
+def channel_view(a, channel):
+    if channel not in CHANNELS: raise ValueError("Unsupported channel")
+    return np.ascontiguousarray(a * np.asarray(CHANNELS[channel], dtype=np.uint8))
+
+def compose_mask(a, mask, kind, opacity):
+    if not 0<=opacity<=1: raise ValueError("Opacity must be within 0..1")
+    if mask.shape[:2]!=a.shape[:2]: raise ValueError("Mask dimensions do not match")
+    out=a.copy()
+    if kind=="nc":
+        if mask.ndim!=3 or mask.shape[2]!=3: raise ValueError("Invalid N/C mask")
+        regions=[(mask[:,:,0]>0,(0,230,255)),(mask[:,:,1]>0,(255,210,40))]
+    else:
+        if mask.ndim!=2: raise ValueError("Invalid binary mask")
+        regions=[(mask>0,(40,230,130))]
+    for selected,color in regions:
+        out[selected]=np.rint(out[selected]*(1-opacity)+np.asarray(color)*opacity).astype(np.uint8)
+    return out
+
+def qimage(a):
+    a=np.ascontiguousarray(a)
+    h,w,_=a.shape
+    return QImage(a.data,w,h,3*w,QImage.Format_RGB888).copy()
+
+class ImagePane(QWidget):
+    cameraChanged=Signal(float,float,float)
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(150,180)
+        self.setMouseTracking(True)
+        self.image=None; self.message="请选择图片"
+        self.zoom=1.; self.cx=.5; self.cy=.5; self.drag=None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def set_image(self,a=None,message="尚未分析"):
+        self.image=qimage(a) if a is not None else None
+        self.message=message; self.update()
+
+    def set_camera(self,zoom,cx,cy):
+        self.zoom=max(1.,min(20.,float(zoom)))
+        self.cx=max(0.,min(1.,float(cx))) if self.zoom>1 else .5
+        self.cy=max(0.,min(1.,float(cy))) if self.zoom>1 else .5
+        self.update()
+
+    def change_camera(self,z,x,y):
+        self.set_camera(z,x,y); self.cameraChanged.emit(self.zoom,self.cx,self.cy)
+
+    def fit(self): self.change_camera(1.,.5,.5)
+
+    def scale(self):
+        if self.image is None: return 1.
+        return min(max(1,self.width()-12)/self.image.width(),max(1,self.height()-12)/self.image.height())*self.zoom
+
+    def target(self):
+        s=self.scale(); w=self.image.width()*s; h=self.image.height()*s
+        return QRectF(self.width()/2-self.cx*w,self.height()/2-self.cy*h,w,h)
+
+    def paintEvent(self,event):
+        p=QPainter(self); p.fillRect(self.rect(),QColor("#142333"))
+        if self.image is None:
+            p.setPen(QColor("#bfcedb")); p.drawText(self.rect(),Qt.AlignCenter,self.message)
+        else:
+            p.setRenderHint(QPainter.SmoothPixmapTransform,self.zoom<=2)
+            p.drawImage(self.target(),self.image)
+        p.end()
+
+    def wheelEvent(self,event):
+        if self.image is None: return
+        z=max(1.,min(20.,self.zoom*(1.2**(event.angleDelta().y()/120))))
+        old=self.target(); pos=event.position()
+        if old.width()<=0 or old.height()<=0:return
+        x=(pos.x()-old.left())/old.width(); y=(pos.y()-old.top())/old.height()
+        w=old.width()*z/self.zoom; h=old.height()*z/self.zoom
+        self.change_camera(z,x-(pos.x()-self.width()/2)/w,y-(pos.y()-self.height()/2)/h)
+        event.accept()
+
+    def mousePressEvent(self,event):
+        if self.image is not None and event.button()==Qt.LeftButton:
+            self.drag=event.position(); self.setCursor(Qt.ClosedHandCursor); event.accept()
+    def mouseMoveEvent(self,event):
+        if self.drag is None or self.image is None:return
+        diff=event.position()-self.drag; self.drag=event.position()
+        rect=self.target()
+        self.change_camera(self.zoom,self.cx-diff.x()/rect.width(),self.cy-diff.y()/rect.height())
+        event.accept()
+    def mouseReleaseEvent(self,event):
+        self.drag=None; self.setCursor(Qt.OpenHandCursor); event.accept()
+    def mouseDoubleClickEvent(self,event):
+        self.fit(); event.accept()
+
+def read_mask(path):
+    with Image.open(path) as im:
+        return np.asarray(im).copy()

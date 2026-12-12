@@ -1,13 +1,15 @@
 """Native desktop development preview. Run locally with Python/PySide6."""
 import sys
 import json
+import numpy as np
 from pathlib import Path
 from PySide6.QtCore import Qt,QThread,Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QFileDialog,QSplitter,QTableWidget,QTableWidgetItem,QProgressBar,QMessageBox,QFrame,QHeaderView,QDialog,QInputDialog,QSlider,QCheckBox)
 from engine import run_batch
 from registry import Registry
-from algorithms.seed import CATALOG
+from algorithms.seed import CATALOG,rgb8
+from viewer import ImagePane,channel_view,compose_mask,read_mask
 
 STYLE="""
 QWidget { background:#f5f7fb; color:#182a3d; font-family:'Microsoft YaHei UI','Segoe UI'; font-size:13px; }
@@ -114,6 +116,7 @@ class Window(QMainWindow):
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
         self.registry=Registry()
+        self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
         central=QWidget(); self.setCentralWidget(central); main=QVBoxLayout(central); main.setContentsMargins(24,18,24,18); main.setSpacing(12)
         title=QLabel("BioImage Adaptive Lab"); title.setObjectName("heading"); main.addWidget(title)
         sub=QLabel("科研图像自适应定量工作站   /   本地离线 · CPU · 候选算法"); sub.setObjectName("hint"); main.addWidget(sub)
@@ -133,19 +136,35 @@ class Window(QMainWindow):
         for k,v in CATALOG.items(): self.combo.addItem(v["name"],k)
         self.combo.currentIndexChanged.connect(self.info); ll.addWidget(self.combo)
         self.scope=QLabel(); self.scope.setWordWrap(True); self.scope.setObjectName("hint"); ll.addWidget(self.scope)
-        self.start=QPushButton("运行本地分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
+        self.one=QPushButton("预分析当前图片"); self.one.clicked.connect(self.launch_one); ll.addWidget(self.one)
+        self.start=QPushButton("批量分析"); self.start.setObjectName("primary"); self.start.clicked.connect(self.launch); ll.addWidget(self.start)
         self.bar=QProgressBar(); self.bar.setRange(0,100); ll.addWidget(self.bar)
         split.addWidget(left)
         center=QWidget(); cl=QVBoxLayout(center); cl.setContentsMargins(8,0,0,0)
         cl.addWidget(QLabel("03  原图 / 分割结果"))
+        tools=QHBoxLayout(); cl.addLayout(tools)
+        self.channel=QComboBox()
+        for label,key in (("合并 RGB","RGB"),("红 R","R"),("绿 G","G"),("蓝 B","B"),("红+绿","RG"),("红+蓝","RB"),("绿+蓝","GB")):self.channel.addItem(label,key)
+        self.channel.setToolTip("仅改变显示，不改变定量像素"); tools.addWidget(self.channel)
+        self.mode=QComboBox()
+        for label,key in (("识别轮廓","outline"),("Mask 叠加","mask"),("纯 Mask","binary"),("原图对照","original")):self.mode.addItem(label,key)
+        tools.addWidget(self.mode)
+        self.opacity=QSlider(Qt.Horizontal); self.opacity.setRange(0,100); self.opacity.setValue(35); self.opacity.setMaximumWidth(100); self.opacity.setToolTip("Mask叠加透明度"); tools.addWidget(self.opacity)
+        self.zoom_label=QLabel("适应窗口"); tools.addWidget(self.zoom_label)
+        for label,fn in (("−",lambda:self.zoom_by(1/1.25)),("+",lambda:self.zoom_by(1.25)),("适应",self.fit_views)):
+            b=QPushButton(label); b.clicked.connect(fn); tools.addWidget(b)
+        tools.addStretch(1)
+        self.channel.currentIndexChanged.connect(self.render_views)
+        self.mode.currentIndexChanged.connect(self.render_views)
+        self.opacity.valueChanged.connect(self.render_views)
         images=QSplitter(Qt.Horizontal); cl.addWidget(images,2)
         self.views=[]
         for label in ("原图","识别预览"):
             w=QWidget(); l=QVBoxLayout(w); l.addWidget(QLabel(label))
-            view=QLabel("请选择图片"); view.setAlignment(Qt.AlignCenter); view.setObjectName("image"); view.setMinimumSize(150,180)
+            view=ImagePane(); view.cameraChanged.connect(self.sync_camera)
             l.addWidget(view,1); images.addWidget(w); self.views.append(view)
         cl.addWidget(QLabel("04  视野级定量结果（候选算法，需人工复核）"))
-        self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1)
+        self.table=QTableWidget(); self.table.setEditTriggers(QTableWidget.NoEditTriggers); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); cl.addWidget(self.table,1); self.table.cellClicked.connect(self.select_result)
         self.status=QLabel("准备就绪"); self.status.setWordWrap(True); self.status.setObjectName("hint"); cl.addWidget(self.status)
         split.addWidget(center); split.setSizes([300,920]); self.info()
     def open_library(self):
@@ -166,63 +185,118 @@ class Window(QMainWindow):
             self.reset(); self.project=folder
             self.combo.setCurrentIndex(self.combo.findData(lock["kind"])); self.combo.setEnabled(False); self.info()
             self.project_status.setText("已锁定 · "+folder.name+" · "+lock["package_id"][:12])
-            self.start.setText("运行锁定项目")
+            self.start.setText("批量分析 · 锁定版本")
         except Exception as e: QMessageBox.warning(self,"实验项目",str(e))
     def leave_project(self):
         self.reset(); self.project=None; self.combo.setEnabled(True); self.info()
-        self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("运行本地分析")
+        self.project_status.setText("候选预览 · 未锁定项目"); self.start.setText("批量分析")
     def info(self):
         x=CATALOG[self.combo.currentData()]
         if self.project:
             try: x=json.loads(self.registry.get(self.registry.project_lock(self.project)["package_id"])["manifest"])
             except Exception: pass
         self.scope.setText(x["scope"]+"\n"+x["warning"])
+        if hasattr(self,"channel"):
+            self.channel.setEnabled(self.combo.currentData()=="nc")
+            if self.combo.currentData()!="nc": self.channel.setCurrentIndex(0)
+            if self.result_kind and self.result_kind!=self.combo.currentData(): self.clear_results()
     def reset(self):
-        self.paths=[]; self.rows=[]; self.root=None; self.list.clear(); self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
-        for v in self.views: v.clear(); v.setText("请选择图片")
+        self.paths=[]; self.list.clear(); self.clear_results(); self.cached_index=-1; self.cached_original=None
+        for v in self.views: v.set_image(None,"请选择图片")
+        self.fit_views()
     def choose(self):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
         self.reset(); self.paths=[Path(f) for f in files]; self.list.addItems([p.name for p in self.paths]); self.list.setCurrentRow(0)
-    def display(self,view,path):
-        view.clear()
-        if not path: view.setText("尚未分析"); return
-        pix=QPixmap(str(path))
-        if pix.isNull():
-            try:
-                from algorithms.seed import rgb8
-                from PySide6.QtGui import QImage
-                a=rgb8(Path(path)); h,w,_=a.shape
-                pix=QPixmap.fromImage(QImage(a.data,w,h,3*w,QImage.Format_RGB888).copy())
-            except Exception: view.setText("无法显示该格式");return
-        view.setPixmap(pix.scaled(view.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
+    def clear_results(self):
+        self.rows=[]; self.root=None; self.result_indices=[]; self.result_kind=None; self.cached_result=None
+        self.table.clear(); self.table.setRowCount(0); self.table.setColumnCount(0)
+        if hasattr(self,"views"): self.render_views()
+
+    def sync_camera(self,z,x,y):
+        for pane in self.views: pane.set_camera(z,x,y)
+        self.zoom_label.setText(f"{z:.1f}×" if z>1 else "适应窗口")
+
+    def fit_views(self):
+        if hasattr(self,"views"): self.sync_camera(1,.5,.5)
+
+    def zoom_by(self,factor):
+        p=self.views[0]; self.sync_camera(p.zoom*factor,p.cx,p.cy)
+
+    def select_result(self,row,column):
+        if 0<=row<len(self.result_indices):
+            self.list.setCurrentRow(self.result_indices[row])
+
     def preview(self,i):
         if i<0 or i>=len(self.paths):return
-        self.display(self.views[0],self.paths[i])
-        out=self.root/f"{i+1:03d}"/"overlay.png" if self.root else None
-        self.display(self.views[1],out if out and out.exists() else None)
-    def resizeEvent(self,e):
-        super().resizeEvent(e)
-        if hasattr(self,"list"): self.preview(self.list.currentRow())
+        if self.cached_index!=i:
+            self.cached_index=i; self.cached_original=None; self.cached_result=None
+            self.fit_views()
+            try:self.cached_original=rgb8(self.paths[i])
+            except Exception as e:self.status.setText("图像不能用于当前RGB8分析："+str(e))
+        self.cached_result=None
+        if self.root and i in self.result_indices:
+            j=self.result_indices.index(i); folder=self.root/self.rows[j]["folder"]
+            try:
+                self.cached_result=(rgb8(folder/"overlay.png"),read_mask(folder/"mask.png"))
+            except Exception:pass
+        self.render_views()
+
+    def render_views(self,*args):
+        if not hasattr(self,"views") or len(self.views)!=2:return
+        a=self.cached_original
+        if a is None:
+            for pane in self.views:pane.set_image(None,"请选择兼容的 RGB8 图片")
+            return
+        base=channel_view(a,self.channel.currentData())
+        self.views[0].set_image(base)
+        mode=self.mode.currentData()
+        self.opacity.setEnabled(mode=="mask")
+        if mode=="original": self.views[1].set_image(base); return
+        if self.cached_result is None:
+            self.views[1].set_image(None,"尚未分析当前图片"); return
+        overlay,mask=self.cached_result
+        try:
+            if mode=="outline":
+                # Stored outline uses original composite; do not channel-filter colored markings.
+                out=overlay
+            elif mode=="mask":
+                out=compose_mask(base,mask,self.result_kind,self.opacity.value()/100)
+            else:
+                out=compose_mask(np.zeros_like(base),mask,self.result_kind,1.)
+            self.views[1].set_image(out)
+        except Exception as e:self.views[1].set_image(None,str(e))
+
+    def launch_one(self):
+        self.launch(single=True)
+
     def busy(self,yes):
-        for x in (self.add,self.clear,self.combo,self.start,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
+        for x in (self.add,self.clear,self.combo,self.start,self.one,self.lib,self.project_button,self.unlock):x.setEnabled(not yes)
         if self.project:self.combo.setEnabled(False)
-    def launch(self):
+    def launch(self,single=False):
         if not self.paths: QMessageBox.information(self,"提示","请先导入图片。");return
         dest=self.project or QFileDialog.getExistingDirectory(self,"选择候选预览结果保存目录")
         if not dest:return
-        self.root=None; self.rows=[]; self.table.setRowCount(0); self.preview(self.list.currentRow())
+        i=self.list.currentRow()
+        if single and not 0<=i<len(self.paths):return
+        self.job_indices=[i] if single else list(range(len(self.paths)))
+        self.job_kind=self.combo.currentData(); self.single_preview=single
+        self.clear_results(); self.preview(i)
         self.busy(True); self.bar.setValue(0); self.status.setText("正在执行统一算法…")
-        self.worker=Worker(self.combo.currentData(),self.paths.copy(),dest,self.project,self.registry)
+        self.worker=Worker(self.job_kind,[self.paths[j] for j in self.job_indices],dest,self.project,self.registry)
         self.worker.progress.connect(lambda i,n,r:(self.bar.setValue(int(i/n*100)),self.status.setText(f"{i}/{n}  {r['status']}")))
         self.worker.done.connect(self.complete); self.worker.failed.connect(self.fail); self.worker.start()
     def complete(self,root,rows):
-        self.root=root; self.rows=rows; keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","folder")))
+        self.root=root; self.rows=rows; self.result_indices=self.job_indices.copy(); self.result_kind=self.job_kind
+        purpose="single_preview" if self.single_preview else "batch"
+        try:(root/"run-purpose.json").write_text(json.dumps({"purpose":purpose}),encoding="utf-8")
+        except OSError as e:self.status.setText(str(e))
+        keys=list(dict.fromkeys(k for row in rows for k in row if k not in ("input_sha256","folder")))
         self.table.setColumnCount(len(keys)); self.table.setHorizontalHeaderLabels(keys); self.table.setRowCount(len(rows))
         for i,row in enumerate(rows):
             for j,k in enumerate(keys):
                 v=row.get(k); self.table.setItem(i,j,QTableWidgetItem(f"{v:.4f}" if isinstance(v,float) else str(v) if v is not None else "—"))
-        self.status.setText(f"结果已保存：{root} · {sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功")
+        self.status.setText(f"{'单图预分析（不等于整批结果）' if self.single_preview else '批量分析'} · {sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功 · {root}")
         self.busy(False); self.preview(self.list.currentRow())
     def fail(self,msg):
         self.busy(False); self.status.setText(msg); QMessageBox.warning(self,"运行失败",msg)
