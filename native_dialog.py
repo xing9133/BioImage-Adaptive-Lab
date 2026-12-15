@@ -46,6 +46,29 @@ class NativeDialog(QDialog):
         self.count.currentIndexChanged.connect(self.sync_count);self.mode.currentIndexChanged.connect(self.invalidate);self.params.itemChanged.connect(self.invalidate);self.registered.toggled.connect(self.invalidate)
         self.max_area.valueChanged.connect(self.invalidate);self.split.toggled.connect(self.invalidate);self.distance.valueChanged.connect(self.invalidate)
         self.sync_count()
+    def import_bioslide(self,data):
+        from bioslide_receive import select_planes
+        from PySide6.QtWidgets import QInputDialog
+        options=[f"{c}: {name} ({dtype})" for c,name,dtype in data["channels"]]
+        n,ok=QInputDialog.getInt(self,"原始荧光配对","选择1–3个通道",1,1,min(3,len(options)))
+        if not ok:return False
+        indices=[]
+        for k in CHANNELS[:n]:
+            label,ok=QInputDialog.getItem(self,"明确通道",k+" 对应原始通道",options,0,False)
+            if not ok:return False
+            indices.append(data["channels"][options.index(label)][0])
+        rows=select_planes(data,indices)
+        self.count.setCurrentIndex(n-1)
+        self.fields=[dict(zip(CHANNELS[:n],row)) for row in rows]
+        for i,c in enumerate(indices):
+            name=next(v[1] for v in data["channels"] if v[0]==c)
+            self.params.item(i,0).setText(name)
+            self.params.item(i,1).setText("")
+        self.registered.setChecked(False)
+        self.refresh()
+        self.output.setPlainText("BioSlide视野已配对。请选择实验、填写原始阈值并确认配准；未分析。组别及ROI身份请核对交接清单。")
+        return True
+
     def invalidate(self,*args):
         self.result=None;self.mask.setEnabled(False)
     def sync_count(self,*args):

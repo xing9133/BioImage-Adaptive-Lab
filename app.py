@@ -177,6 +177,7 @@ class Window(QMainWindow):
         self.setWindowTitle("BioImage Adaptive Lab | 科研图像定量")
         self.resize(1280,800); self.setMinimumSize(850,620)
         self.paths=[]; self.rows=[]; self.root=None; self.worker=None; self.project=None
+        action=self.menuBar().addAction("导入BioSlide");action.triggered.connect(lambda checked=False:self.import_bioslide())
         self.registry=Registry();self.seed_lock=None
         self.specialist_params={}; self.specialist_scales={}; self.local_frozen=None;self.external_frozen=None
         self.result_indices=[]; self.job_indices=[]; self.job_kind=None; self.result_kind=None; self.single_preview=False; self.cached_index=-1; self.cached_original=None; self.cached_result=None
@@ -608,9 +609,31 @@ class Window(QMainWindow):
         self.fit_views()
         self.status.setText("准备就绪")
 
+    def import_bioslide(self,path=None):
+        from bioslide_receive import load_handoff
+        from PySide6.QtWidgets import QMessageBox
+        if self.worker and self.worker.isRunning():return
+        path=path or QFileDialog.getOpenFileName(self,"选择BioSlide交接清单","","JSON (*.json)")[0]
+        if not path:return
+        try:
+            data=load_handoff(path,"adaptive-lab")
+            if data["mode"]=="native-yx":
+                from native_dialog import NativeDialog
+                dialog=NativeDialog(self)
+                if dialog.import_bioslide(data):dialog.exec()
+            else:
+                if self.project or self.paths:
+                    raise ValueError("RGB交接请先退出锁定项目并清空现有列表；不覆盖旧任务")
+                if QMessageBox.question(self,"RGB视野交接","将载入未调色RGB8图像。请自行选择实验、确认通道和算法版本；不会自动计算。")==QMessageBox.Yes:
+                    self.add_paths([f["channels"][0]["path"] for f in data["fields"]])
+                    self.status.setText("BioSlide视野已载入 · 未分析")
+        except Exception as e:QMessageBox.warning(self,"BioSlide导入失败",str(e))
+
     def choose(self):
         files,_=QFileDialog.getOpenFileNames(self,"导入图像","","Images (*.png *.jpg *.jpeg *.tif *.tiff *.webp *.bmp)")
         if not files:return
+        self.add_paths(files)
+    def add_paths(self,files):
         known={p.resolve() for p in self.paths};new=[]
         for f in files:
             p=Path(f).resolve()
@@ -911,4 +934,9 @@ class Window(QMainWindow):
             QMessageBox.information(self,"正在分析","请等待当前本地任务完成后关闭。");e.ignore()
         else: e.accept()
 if __name__=="__main__":
-    app=QApplication(sys.argv); app.setStyleSheet(STYLE); w=Window(); w.show(); sys.exit(app.exec())
+    import argparse
+    from PySide6.QtCore import QTimer
+    parser=argparse.ArgumentParser();parser.add_argument("--bioslide-handoff");args=parser.parse_args()
+    app=QApplication([sys.argv[0]]); app.setStyleSheet(STYLE); w=Window(); w.show()
+    if args.bioslide_handoff:QTimer.singleShot(200,lambda:w.import_bioslide(args.bioslide_handoff))
+    sys.exit(app.exec())

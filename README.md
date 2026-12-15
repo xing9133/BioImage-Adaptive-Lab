@@ -101,3 +101,5 @@ Stage 7.1：主工作台高级工具分组、双行图像工具栏、可拖动�
 Stage 7.2：IHC固定公开开发集扩展及未评分保留集；CPU局部背景校正与多尺度LoG实验候选，默认算法不变。
 Stage 7.3–7.4：IHC保守种子/弱鞍点合并研发候选，同图开发比较与真实图重复批量资源观察。
 原始8/16-bit荧光独立通道工作台（MFI/面积/区域关联及单通道脂滴候选）与历史实测候选登记：[使用说明](docs/native-fluorescence.md)。旧RGB8执行身份不变；原始入口精修/冻结待接入。
+## BioSlide Studio handoff (experimental)
+Open `handoff.json` from the matching BioSlide target using the new import entry, or start with `--bioslide-handoff <path>`. Local hash and image structure verification; explicit mapping and parameter review. No automatic analysis, result return, or accuracy claim. No changes to frozen algorithm implementations. New CI pending.
