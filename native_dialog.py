@@ -134,13 +134,13 @@ class NativeDialog(QDialog):
             self.invalidate();self.set_busy(True);self.worker=NativeWorker([dict(f) for f in self.fields],settings,dest,self)
             self.worker.progress.connect(lambda i,n:self.output.setPlainText(f"分析 {i}/{n}"))
             self.worker.done.connect(self.complete);self.worker.failed.connect(lambda msg:self.output.setPlainText("失败："+msg))
-            self.worker.finished.connect(self.finished);self.worker.start()
+            self.worker.finished.connect(self.worker_finished);self.worker.start()
         except Exception as e:QMessageBox.warning(self,"定量",str(e))
     def set_busy(self,busy):
         for w in (self.count,self.mode,self.params,self.registered,self.max_area,self.split,self.distance,self.add,self.remove,self.start,self.preview,self.table,self.channel):w.setEnabled(not busy)
     def complete(self,root,rows):
         self.result=root;self.output.setPlainText(f"{sum(r['status']=='OK' for r in rows)}/{len(rows)} 成功\n{root}\nsummary.csv 为视野级结果；失败不记0。")
-    def finished(self):
+    def worker_finished(self):
         w=self.worker;self.worker=None;self.set_busy(False);self.mask.setEnabled(self.result is not None)
         if w:w.deleteLater()
     def reject(self):

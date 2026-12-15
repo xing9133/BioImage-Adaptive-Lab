@@ -11,7 +11,7 @@ REGRESSION_BLOBS={"algorithms/seed.py":"3284298e6bec72be5d73e55b73f50cd94497488b
 KINDS=("migration","invasion","nc")
 def git_blob(path):
     import hashlib
-    b=Path(path).read_bytes()
+    b=Path(path).read_bytes().replace(b"\r\n",b"\n")
     return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
 
 def register_history(registry):

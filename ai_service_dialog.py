@@ -129,7 +129,7 @@ class AIServiceDialog(QDialog):
             self.consent.setChecked(False);self.image_consent.setChecked(False)
             self.request_is_test=bool(test)
             self.worker=AIWorker(self.budget,c,key,text,self,images=images)
-            self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.finished)
+            self.worker.done.connect(self.complete);self.worker.failed.connect(self.fail);self.worker.finished.connect(self.worker_finished)
             self.set_request_busy(True)
             self.complete_text=None;self.package_button.setEnabled(False);self.output.clear();self.update_status("正在请求…");self.worker.start()
         except Exception as e:QMessageBox.warning(self,"AI请求",str(e))
@@ -159,7 +159,7 @@ class AIServiceDialog(QDialog):
         self.url.setEnabled(not busy)
         self.field.setEnabled(not busy and self.provider.currentData()=="compatible")
         if hasattr(self,"image_combo"):self.image_combo.setEnabled(not busy)
-    def finished(self):
+    def worker_finished(self):
         worker=self.worker;self.worker=None
         self.set_request_busy(False)
         if worker:worker.deleteLater()
